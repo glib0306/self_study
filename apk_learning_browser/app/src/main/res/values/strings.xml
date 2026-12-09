@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Other user-interface text is translated at run time from English (see ui/T.java). -->
+    <string name="app_name">Learning Explorer</string>
+</resources>

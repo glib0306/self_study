@@ -1,0 +1,110 @@
+{
+ "courseId": "course-python-0001",
+ "packageId": "847f5fce-693e-445b-a300-fe6de7991eb4",
+ "keyId": "aeb10534-28a9-4def-ace5-784a8c83db4b",
+ "v2PackageId": "8743ea50-e927-4f9c-937b-88d063a23a0e",
+ "strangerPackageId": "5e0a6730-6327-4c3c-aaee-1088864210cc",
+ "assessmentId": "63a51ca4-df26-4716-a69a-0fdd524e2794",
+ "questionIds": [
+  "0cf3767f-ef9f-4e3c-a5b4-403f6a09a088",
+  "4fdc2540-0af8-41df-9ed4-a06b5cac62b3",
+  "c79af6e8-e720-4b45-ac10-ea4c509204ba",
+  "ac35456a-d697-4642-a158-ef21c39d0bc1",
+  "26e57629-8521-4001-a55b-91b2b8dc8a4d",
+  "6e260518-7552-43d4-b6e7-f554f765c04d"
+ ],
+ "answers": {
+  "0cf3767f-ef9f-4e3c-a5b4-403f6a09a088": {
+   "type": "single_choice",
+   "optionId": "23240ee1-42f0-4596-ab20-f006e4498ce4"
+  },
+  "4fdc2540-0af8-41df-9ed4-a06b5cac62b3": {
+   "type": "multiple_choice",
+   "optionIds": [
+    "4ff187f5-81eb-47f4-b25b-ea237a0e9a1b",
+    "9c1c20ba-81c0-4f4c-98e9-51cfac929d90"
+   ]
+  },
+  "c79af6e8-e720-4b45-ac10-ea4c509204ba": {
+   "type": "fill_blank",
+   "answers": {
+    "1": "if"
+   }
+  },
+  "ac35456a-d697-4642-a158-ef21c39d0bc1": {
+   "type": "matching",
+   "pairs": [
+    [
+     "d119c9bb-e1bc-4dd2-b0f9-96ca7f0316db",
+     "iterate over items"
+    ],
+    [
+     "a241bfc2-c80e-4b40-8e3b-b2bff1b0c798",
+     "repeat while true"
+    ],
+    [
+     "9b220653-deaa-46a8-9506-3808710b3336",
+     "leave the loop"
+    ]
+   ]
+  },
+  "26e57629-8521-4001-a55b-91b2b8dc8a4d": {
+   "type": "figure_selection",
+   "regionIds": [
+    "r1"
+   ]
+  },
+  "6e260518-7552-43d4-b6e7-f554f765c04d": {
+   "type": "jigsaw",
+   "placement": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "moved": true
+  }
+ },
+ "wrong": {
+  "0cf3767f-ef9f-4e3c-a5b4-403f6a09a088": {
+   "type": "single_choice",
+   "optionId": "ee7a247b-1e36-4227-bd41-13b236f9306b"
+  },
+  "4fdc2540-0af8-41df-9ed4-a06b5cac62b3": {
+   "type": "multiple_choice",
+   "optionIds": [
+    "a1853679-f3c0-4b64-b4b9-adc761f8ae29"
+   ]
+  },
+  "c79af6e8-e720-4b45-ac10-ea4c509204ba": {
+   "type": "fill_blank",
+   "answers": {
+    "1": "when"
+   }
+  },
+  "ac35456a-d697-4642-a158-ef21c39d0bc1": {
+   "type": "matching",
+   "matches": {}
+  },
+  "26e57629-8521-4001-a55b-91b2b8dc8a4d": {
+   "type": "figure_selection",
+   "regionIds": [
+    "r2"
+   ]
+  },
+  "6e260518-7552-43d4-b6e7-f554f765c04d": {
+   "type": "jigsaw",
+   "placement": [
+    1,
+    0,
+    2,
+    3
+   ],
+   "moved": true
+  }
+ },
+ "assets": {
+  "8724a7ab-1ac2-487d-81cc-e39d46b9081d": "25d749828b4bf8185fb83183feefb42228209c62b360eb17cec695f807d87e57",
+  "4cf0d22b-6ab1-4f25-a1c2-f789062fcf3c": "83603ee17cc833ef14334d73ad7da6fd26dc7f53d7df553d06155b636c9fe007"
+ }
+}

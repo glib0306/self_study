@@ -1,0 +1,1469 @@
+{
+ "categories": [
+  {
+   "id": "cat-application",
+   "name": "Application Ability",
+   "description": "",
+   "builtin": true
+  },
+  {
+   "id": "cat-creativity",
+   "name": "Creativity",
+   "description": "",
+   "builtin": true
+  },
+  {
+   "id": "cat-theory",
+   "name": "Theoretical Ability",
+   "description": "",
+   "builtin": true
+  },
+  {
+   "id": "cat-math",
+   "name": "Mathematical Talent",
+   "description": "",
+   "builtin": true
+  }
+ ],
+ "questions": [
+  {
+   "id": "0cf3767f-ef9f-4e3c-a5b4-403f6a09a088",
+   "sectionId": "4a812c67-58d3-4093-8654-adde7ccd5618",
+   "type": "single_choice",
+   "title": "What is the type of \"hello\"?",
+   "description": "",
+   "content": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "What is the type of \"hello\"?"
+       }
+      ]
+     }
+    ]
+   },
+   "weight": 4,
+   "categoryId": "cat-application",
+   "difficulty": "medium",
+   "scoringMode": "all_or_nothing",
+   "relatedSectionIds": [
+    "4a812c67-58d3-4093-8654-adde7ccd5618"
+   ],
+   "tags": [],
+   "spec": {
+    "type": "single_choice",
+    "options": [
+     {
+      "id": "ee7a247b-1e36-4227-bd41-13b236f9306b",
+      "text": "int",
+      "imageAssetId": null
+     },
+     {
+      "id": "23240ee1-42f0-4596-ab20-f006e4498ce4",
+      "text": "str",
+      "imageAssetId": null
+     },
+     {
+      "id": "2b950ed5-f103-4911-99e4-4193ebabba74",
+      "text": "list",
+      "imageAssetId": null
+     },
+     {
+      "id": "2200896e-ed7f-4a5a-80a7-e8711e468a95",
+      "text": "float",
+      "imageAssetId": null
+     }
+    ],
+    "correctOptionId": "23240ee1-42f0-4596-ab20-f006e4498ce4",
+    "shuffle": false
+   },
+   "position": 0,
+   "createdAt": "2026-12-09T08:43:40.022Z",
+   "updatedAt": "2026-12-09T08:43:40.022Z"
+  },
+  {
+   "id": "4fdc2540-0af8-41df-9ed4-a06b5cac62b3",
+   "sectionId": "4a812c67-58d3-4093-8654-adde7ccd5618",
+   "type": "multiple_choice",
+   "title": "Which types are mutable?",
+   "description": "",
+   "content": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "Which types are mutable?"
+       }
+      ]
+     }
+    ]
+   },
+   "weight": 4,
+   "categoryId": "cat-creativity",
+   "difficulty": "medium",
+   "scoringMode": "all_or_nothing",
+   "relatedSectionIds": [
+    "4a812c67-58d3-4093-8654-adde7ccd5618"
+   ],
+   "tags": [],
+   "spec": {
+    "type": "multiple_choice",
+    "options": [
+     {
+      "id": "4ff187f5-81eb-47f4-b25b-ea237a0e9a1b",
+      "text": "list",
+      "imageAssetId": null
+     },
+     {
+      "id": "a1853679-f3c0-4b64-b4b9-adc761f8ae29",
+      "text": "tuple",
+      "imageAssetId": null
+     },
+     {
+      "id": "9c1c20ba-81c0-4f4c-98e9-51cfac929d90",
+      "text": "dict",
+      "imageAssetId": null
+     },
+     {
+      "id": "4a2c1539-6002-47c3-b1e5-a228879a613f",
+      "text": "int",
+      "imageAssetId": null
+     }
+    ],
+    "correctOptionIds": [
+     "4ff187f5-81eb-47f4-b25b-ea237a0e9a1b",
+     "9c1c20ba-81c0-4f4c-98e9-51cfac929d90"
+    ],
+    "shuffle": false
+   },
+   "position": 1,
+   "createdAt": "2026-12-09T08:43:40.022Z",
+   "updatedAt": "2026-12-09T08:43:40.022Z"
+  },
+  {
+   "id": "c79af6e8-e720-4b45-ac10-ea4c509204ba",
+   "sectionId": "7807613f-8c0e-4e2e-bdd7-fbf03c94ff61",
+   "type": "fill_blank",
+   "title": "Complete the sentence",
+   "description": "",
+   "content": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "Complete the sentence"
+       }
+      ]
+     }
+    ]
+   },
+   "weight": 4,
+   "categoryId": "cat-theory",
+   "difficulty": "medium",
+   "scoringMode": "all_or_nothing",
+   "relatedSectionIds": [
+    "7807613f-8c0e-4e2e-bdd7-fbf03c94ff61"
+   ],
+   "tags": [],
+   "spec": {
+    "type": "fill_blank",
+    "template": "The keyword for a condition is [[1]].",
+    "blanks": [
+     {
+      "id": "1",
+      "acceptedAnswers": [
+       "if"
+      ],
+      "caseSensitive": false
+     }
+    ]
+   },
+   "position": 2,
+   "createdAt": "2026-12-09T08:43:40.022Z",
+   "updatedAt": "2026-12-09T08:43:40.022Z"
+  },
+  {
+   "id": "ac35456a-d697-4642-a158-ef21c39d0bc1",
+   "sectionId": "40f6a0dd-0694-482b-87f2-5ed3a93df3f4",
+   "type": "matching",
+   "title": "Match each keyword",
+   "description": "",
+   "content": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "Match each keyword"
+       }
+      ]
+     }
+    ]
+   },
+   "weight": 4,
+   "categoryId": "cat-math",
+   "difficulty": "medium",
+   "scoringMode": "all_or_nothing",
+   "relatedSectionIds": [
+    "40f6a0dd-0694-482b-87f2-5ed3a93df3f4"
+   ],
+   "tags": [],
+   "spec": {
+    "type": "matching",
+    "pairs": [
+     {
+      "id": "d119c9bb-e1bc-4dd2-b0f9-96ca7f0316db",
+      "left": "for",
+      "right": "iterate over items"
+     },
+     {
+      "id": "a241bfc2-c80e-4b40-8e3b-b2bff1b0c798",
+      "left": "while",
+      "right": "repeat while true"
+     },
+     {
+      "id": "9b220653-deaa-46a8-9506-3808710b3336",
+      "left": "break",
+      "right": "leave the loop"
+     }
+    ],
+    "distractors": [
+     "define a class"
+    ]
+   },
+   "position": 3,
+   "createdAt": "2026-12-09T08:43:40.022Z",
+   "updatedAt": "2026-12-09T08:43:40.022Z"
+  },
+  {
+   "id": "26e57629-8521-4001-a55b-91b2b8dc8a4d",
+   "sectionId": "40f6a0dd-0694-482b-87f2-5ed3a93df3f4",
+   "type": "figure_selection",
+   "title": "Select the start of the program",
+   "description": "",
+   "content": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "Select the start of the program"
+       }
+      ]
+     }
+    ]
+   },
+   "weight": 4,
+   "categoryId": "cat-application",
+   "difficulty": "medium",
+   "scoringMode": "all_or_nothing",
+   "relatedSectionIds": [
+    "40f6a0dd-0694-482b-87f2-5ed3a93df3f4"
+   ],
+   "tags": [],
+   "spec": {
+    "type": "figure_selection",
+    "imageAssetId": "8724a7ab-1ac2-487d-81cc-e39d46b9081d",
+    "regions": [
+     {
+      "id": "r1",
+      "label": "Start",
+      "x": 0.05,
+      "y": 0.1,
+      "width": 0.3,
+      "height": 0.3,
+      "correct": true
+     },
+     {
+      "id": "r2",
+      "label": "End",
+      "x": 0.6,
+      "y": 0.55,
+      "width": 0.3,
+      "height": 0.3,
+      "correct": false
+     }
+    ]
+   },
+   "position": 4,
+   "createdAt": "2026-12-09T08:43:40.022Z",
+   "updatedAt": "2026-12-09T08:43:40.022Z"
+  },
+  {
+   "id": "6e260518-7552-43d4-b6e7-f554f765c04d",
+   "sectionId": "61253617-5d13-4e22-9b99-cef3e334e036",
+   "type": "jigsaw",
+   "title": "Complete the picture",
+   "description": "",
+   "content": {
+    "type": "doc",
+    "content": [
+     {
+      "type": "paragraph",
+      "content": [
+       {
+        "type": "text",
+        "text": "Complete the picture"
+       }
+      ]
+     }
+    ]
+   },
+   "weight": 4,
+   "categoryId": "cat-creativity",
+   "difficulty": "medium",
+   "scoringMode": "all_or_nothing",
+   "relatedSectionIds": [
+    "61253617-5d13-4e22-9b99-cef3e334e036"
+   ],
+   "tags": [],
+   "spec": {
+    "type": "jigsaw",
+    "imageAssetId": "8724a7ab-1ac2-487d-81cc-e39d46b9081d",
+    "rows": 2,
+    "cols": 2,
+    "timeLimitSeconds": 0
+   },
+   "position": 5,
+   "createdAt": "2026-12-09T08:43:40.022Z",
+   "updatedAt": "2026-12-09T08:43:40.022Z"
+  }
+ ],
+ "assessment": {
+  "id": "63a51ca4-df26-4716-a69a-0fdd524e2794",
+  "courseId": "course-python-0001",
+  "title": "Python Basics Quiz",
+  "type": "quiz",
+  "durationMinutes": 30,
+  "totalScore": 100,
+  "passingScore": 60,
+  "status": "published",
+  "scoringMethod": "weight",
+  "categoryWeights": [],
+  "questionIds": [
+   "0cf3767f-ef9f-4e3c-a5b4-403f6a09a088",
+   "4fdc2540-0af8-41df-9ed4-a06b5cac62b3",
+   "c79af6e8-e720-4b45-ac10-ea4c509204ba",
+   "ac35456a-d697-4642-a158-ef21c39d0bc1",
+   "26e57629-8521-4001-a55b-91b2b8dc8a4d",
+   "6e260518-7552-43d4-b6e7-f554f765c04d"
+  ],
+  "shuffleQuestions": false,
+  "createdAt": "2026-12-09T08:43:40.022Z",
+  "updatedAt": "2026-12-09T08:43:40.022Z"
+ },
+ "sectionTitles": {
+  "4a812c67-58d3-4093-8654-adde7ccd5618": "Variables and Types",
+  "ef1c9254-8e71-4e10-898f-9d10d171f18b": "Input and Output",
+  "7807613f-8c0e-4e2e-bdd7-fbf03c94ff61": "Conditions",
+  "40f6a0dd-0694-482b-87f2-5ed3a93df3f4": "Loops",
+  "61253617-5d13-4e22-9b99-cef3e334e036": "Defining Functions",
+  "e015b767-8578-4702-8617-cae2ca0c0f34": "Using Modules"
+ },
+ "cases": [
+  {
+   "responses": {
+    "0cf3767f-ef9f-4e3c-a5b4-403f6a09a088": {
+     "type": "single_choice",
+     "optionId": "23240ee1-42f0-4596-ab20-f006e4498ce4"
+    },
+    "4fdc2540-0af8-41df-9ed4-a06b5cac62b3": {
+     "type": "multiple_choice",
+     "optionIds": [
+      "4ff187f5-81eb-47f4-b25b-ea237a0e9a1b",
+      "9c1c20ba-81c0-4f4c-98e9-51cfac929d90"
+     ]
+    },
+    "c79af6e8-e720-4b45-ac10-ea4c509204ba": {
+     "type": "fill_blank",
+     "answers": {
+      "1": "if"
+     }
+    },
+    "ac35456a-d697-4642-a158-ef21c39d0bc1": {
+     "type": "matching",
+     "matches": {
+      "d119c9bb-e1bc-4dd2-b0f9-96ca7f0316db": "d119c9bb-e1bc-4dd2-b0f9-96ca7f0316db",
+      "a241bfc2-c80e-4b40-8e3b-b2bff1b0c798": "a241bfc2-c80e-4b40-8e3b-b2bff1b0c798",
+      "9b220653-deaa-46a8-9506-3808710b3336": "9b220653-deaa-46a8-9506-3808710b3336"
+     }
+    },
+    "26e57629-8521-4001-a55b-91b2b8dc8a4d": {
+     "type": "figure_selection",
+     "regionIds": [
+      "r1"
+     ]
+    },
+    "6e260518-7552-43d4-b6e7-f554f765c04d": {
+     "type": "jigsaw",
+     "placement": [
+      0,
+      1,
+      2,
+      3
+     ]
+    }
+   },
+   "result": {
+    "totalEarned": 24,
+    "totalMax": 24,
+    "percent": 100,
+    "questionResults": [
+     {
+      "questionId": "0cf3767f-ef9f-4e3c-a5b4-403f6a09a088",
+      "type": "single_choice",
+      "categoryId": "cat-application",
+      "sectionIds": [
+       "4a812c67-58d3-4093-8654-adde7ccd5618"
+      ],
+      "weight": 4,
+      "fraction": 1,
+      "earned": 4,
+      "correct": true,
+      "answered": true
+     },
+     {
+      "questionId": "4fdc2540-0af8-41df-9ed4-a06b5cac62b3",
+      "type": "multiple_choice",
+      "categoryId": "cat-creativity",
+      "sectionIds": [
+       "4a812c67-58d3-4093-8654-adde7ccd5618"
+      ],
+      "weight": 4,
+      "fraction": 1,
+      "earned": 4,
+      "correct": true,
+      "answered": true
+     },
+     {
+      "questionId": "c79af6e8-e720-4b45-ac10-ea4c509204ba",
+      "type": "fill_blank",
+      "categoryId": "cat-theory",
+      "sectionIds": [
+       "7807613f-8c0e-4e2e-bdd7-fbf03c94ff61"
+      ],
+      "weight": 4,
+      "fraction": 1,
+      "earned": 4,
+      "correct": true,
+      "answered": true
+     },
+     {
+      "questionId": "ac35456a-d697-4642-a158-ef21c39d0bc1",
+      "type": "matching",
+      "categoryId": "cat-math",
+      "sectionIds": [
+       "40f6a0dd-0694-482b-87f2-5ed3a93df3f4"
+      ],
+      "weight": 4,
+      "fraction": 1,
+      "earned": 4,
+      "correct": true,
+      "answered": true
+     },
+     {
+      "questionId": "26e57629-8521-4001-a55b-91b2b8dc8a4d",
+      "type": "figure_selection",
+      "categoryId": "cat-application",
+      "sectionIds": [
+       "40f6a0dd-0694-482b-87f2-5ed3a93df3f4"
+      ],
+      "weight": 4,
+      "fraction": 1,
+      "earned": 4,
+      "correct": true,
+      "answered": true
+     },
+     {
+      "questionId": "6e260518-7552-43d4-b6e7-f554f765c04d",
+      "type": "jigsaw",
+      "categoryId": "cat-creativity",
+      "sectionIds": [
+       "61253617-5d13-4e22-9b99-cef3e334e036"
+      ],
+      "weight": 4,
+      "fraction": 1,
+      "earned": 4,
+      "correct": true,
+      "answered": true
+     }
+    ],
+    "byCategory": [
+     {
+      "id": "cat-application",
+      "name": "Application Ability",
+      "earned": 8,
+      "max": 8,
+      "percent": 100,
+      "level": "strong",
+      "questionCount": 2
+     },
+     {
+      "id": "cat-creativity",
+      "name": "Creativity",
+      "earned": 8,
+      "max": 8,
+      "percent": 100,
+      "level": "strong",
+      "questionCount": 2
+     },
+     {
+      "id": "cat-math",
+      "name": "Mathematical Talent",
+      "earned": 4,
+      "max": 4,
+      "percent": 100,
+      "level": "strong",
+      "questionCount": 1
+     },
+     {
+      "id": "cat-theory",
+      "name": "Theoretical Ability",
+      "earned": 4,
+      "max": 4,
+      "percent": 100,
+      "level": "strong",
+      "questionCount": 1
+     }
+    ],
+    "bySection": [
+     {
+      "id": "7807613f-8c0e-4e2e-bdd7-fbf03c94ff61",
+      "name": "Conditions",
+      "earned": 4,
+      "max": 4,
+      "percent": 100,
+      "level": "strong",
+      "questionCount": 1
+     },
+     {
+      "id": "61253617-5d13-4e22-9b99-cef3e334e036",
+      "name": "Defining Functions",
+      "earned": 4,
+      "max": 4,
+      "percent": 100,
+      "level": "strong",
+      "questionCount": 1
+     },
+     {
+      "id": "40f6a0dd-0694-482b-87f2-5ed3a93df3f4",
+      "name": "Loops",
+      "earned": 8,
+      "max": 8,
+      "percent": 100,
+      "level": "strong",
+      "questionCount": 2
+     },
+     {
+      "id": "4a812c67-58d3-4093-8654-adde7ccd5618",
+      "name": "Variables and Types",
+      "earned": 8,
+      "max": 8,
+      "percent": 100,
+      "level": "strong",
+      "questionCount": 2
+     }
+    ],
+    "strongAreas": [
+     "Application Ability",
+     "Creativity",
+     "Mathematical Talent",
+     "Theoretical Ability"
+    ],
+    "weakAreas": [],
+    "sectionsToReview": [],
+    "scaledScore": 100,
+    "totalScore": 100,
+    "passingScore": 60,
+    "passed": true,
+    "methodPercent": 100
+   }
+  },
+  {
+   "responses": {
+    "0cf3767f-ef9f-4e3c-a5b4-403f6a09a088": {
+     "type": "single_choice",
+     "optionId": "ee7a247b-1e36-4227-bd41-13b236f9306b"
+    },
+    "4fdc2540-0af8-41df-9ed4-a06b5cac62b3": {
+     "type": "multiple_choice",
+     "optionIds": [
+      "a1853679-f3c0-4b64-b4b9-adc761f8ae29"
+     ]
+    },
+    "c79af6e8-e720-4b45-ac10-ea4c509204ba": {
+     "type": "fill_blank",
+     "answers": {
+      "1": "when"
+     }
+    },
+    "ac35456a-d697-4642-a158-ef21c39d0bc1": {
+     "type": "matching",
+     "matches": {}
+    },
+    "26e57629-8521-4001-a55b-91b2b8dc8a4d": {
+     "type": "figure_selection",
+     "regionIds": [
+      "r2"
+     ]
+    },
+    "6e260518-7552-43d4-b6e7-f554f765c04d": {
+     "type": "jigsaw",
+     "placement": [
+      1,
+      0,
+      2,
+      3
+     ]
+    }
+   },
+   "result": {
+    "totalEarned": 0,
+    "totalMax": 24,
+    "percent": 0,
+    "questionResults": [
+     {
+      "questionId": "0cf3767f-ef9f-4e3c-a5b4-403f6a09a088",
+      "type": "single_choice",
+      "categoryId": "cat-application",
+      "sectionIds": [
+       "4a812c67-58d3-4093-8654-adde7ccd5618"
+      ],
+      "weight": 4,
+      "fraction": 0,
+      "earned": 0,
+      "correct": false,
+      "answered": true
+     },
+     {
+      "questionId": "4fdc2540-0af8-41df-9ed4-a06b5cac62b3",
+      "type": "multiple_choice",
+      "categoryId": "cat-creativity",
+      "sectionIds": [
+       "4a812c67-58d3-4093-8654-adde7ccd5618"
+      ],
+      "weight": 4,
+      "fraction": 0,
+      "earned": 0,
+      "correct": false,
+      "answered": true
+     },
+     {
+      "questionId": "c79af6e8-e720-4b45-ac10-ea4c509204ba",
+      "type": "fill_blank",
+      "categoryId": "cat-theory",
+      "sectionIds": [
+       "7807613f-8c0e-4e2e-bdd7-fbf03c94ff61"
+      ],
+      "weight": 4,
+      "fraction": 0,
+      "earned": 0,
+      "correct": false,
+      "answered": true
+     },
+     {
+      "questionId": "ac35456a-d697-4642-a158-ef21c39d0bc1",
+      "type": "matching",
+      "categoryId": "cat-math",
+      "sectionIds": [
+       "40f6a0dd-0694-482b-87f2-5ed3a93df3f4"
+      ],
+      "weight": 4,
+      "fraction": 0,
+      "earned": 0,
+      "correct": false,
+      "answered": false
+     },
+     {
+      "questionId": "26e57629-8521-4001-a55b-91b2b8dc8a4d",
+      "type": "figure_selection",
+      "categoryId": "cat-application",
+      "sectionIds": [
+       "40f6a0dd-0694-482b-87f2-5ed3a93df3f4"
+      ],
+      "weight": 4,
+      "fraction": 0,
+      "earned": 0,
+      "correct": false,
+      "answered": true
+     },
+     {
+      "questionId": "6e260518-7552-43d4-b6e7-f554f765c04d",
+      "type": "jigsaw",
+      "categoryId": "cat-creativity",
+      "sectionIds": [
+       "61253617-5d13-4e22-9b99-cef3e334e036"
+      ],
+      "weight": 4,
+      "fraction": 0,
+      "earned": 0,
+      "correct": false,
+      "answered": true
+     }
+    ],
+    "byCategory": [
+     {
+      "id": "cat-application",
+      "name": "Application Ability",
+      "earned": 0,
+      "max": 8,
+      "percent": 0,
+      "level": "weak",
+      "questionCount": 2
+     },
+     {
+      "id": "cat-creativity",
+      "name": "Creativity",
+      "earned": 0,
+      "max": 8,
+      "percent": 0,
+      "level": "weak",
+      "questionCount": 2
+     },
+     {
+      "id": "cat-math",
+      "name": "Mathematical Talent",
+      "earned": 0,
+      "max": 4,
+      "percent": 0,
+      "level": "weak",
+      "questionCount": 1
+     },
+     {
+      "id": "cat-theory",
+      "name": "Theoretical Ability",
+      "earned": 0,
+      "max": 4,
+      "percent": 0,
+      "level": "weak",
+      "questionCount": 1
+     }
+    ],
+    "bySection": [
+     {
+      "id": "7807613f-8c0e-4e2e-bdd7-fbf03c94ff61",
+      "name": "Conditions",
+      "earned": 0,
+      "max": 4,
+      "percent": 0,
+      "level": "weak",
+      "questionCount": 1
+     },
+     {
+      "id": "61253617-5d13-4e22-9b99-cef3e334e036",
+      "name": "Defining Functions",
+      "earned": 0,
+      "max": 4,
+      "percent": 0,
+      "level": "weak",
+      "questionCount": 1
+     },
+     {
+      "id": "40f6a0dd-0694-482b-87f2-5ed3a93df3f4",
+      "name": "Loops",
+      "earned": 0,
+      "max": 8,
+      "percent": 0,
+      "level": "weak",
+      "questionCount": 2
+     },
+     {
+      "id": "4a812c67-58d3-4093-8654-adde7ccd5618",
+      "name": "Variables and Types",
+      "earned": 0,
+      "max": 8,
+      "percent": 0,
+      "level": "weak",
+      "questionCount": 2
+     }
+    ],
+    "strongAreas": [],
+    "weakAreas": [
+     "Application Ability",
+     "Creativity",
+     "Mathematical Talent",
+     "Theoretical Ability"
+    ],
+    "sectionsToReview": [
+     "Conditions",
+     "Defining Functions",
+     "Loops",
+     "Variables and Types"
+    ],
+    "scaledScore": 0,
+    "totalScore": 100,
+    "passingScore": 60,
+    "passed": false,
+    "methodPercent": 0
+   }
+  },
+  {
+   "responses": {
+    "0cf3767f-ef9f-4e3c-a5b4-403f6a09a088": {
+     "type": "single_choice",
+     "optionId": "ee7a247b-1e36-4227-bd41-13b236f9306b"
+    },
+    "4fdc2540-0af8-41df-9ed4-a06b5cac62b3": {
+     "type": "multiple_choice",
+     "optionIds": [
+      "a1853679-f3c0-4b64-b4b9-adc761f8ae29"
+     ]
+    },
+    "c79af6e8-e720-4b45-ac10-ea4c509204ba": {
+     "type": "fill_blank",
+     "answers": {
+      "1": "when"
+     }
+    },
+    "ac35456a-d697-4642-a158-ef21c39d0bc1": {
+     "type": "matching",
+     "matches": {
+      "d119c9bb-e1bc-4dd2-b0f9-96ca7f0316db": "d119c9bb-e1bc-4dd2-b0f9-96ca7f0316db",
+      "a241bfc2-c80e-4b40-8e3b-b2bff1b0c798": "a241bfc2-c80e-4b40-8e3b-b2bff1b0c798",
+      "9b220653-deaa-46a8-9506-3808710b3336": "9b220653-deaa-46a8-9506-3808710b3336"
+     }
+    },
+    "26e57629-8521-4001-a55b-91b2b8dc8a4d": {
+     "type": "figure_selection",
+     "regionIds": [
+      "r1"
+     ]
+    },
+    "6e260518-7552-43d4-b6e7-f554f765c04d": {
+     "type": "jigsaw",
+     "placement": [
+      0,
+      1,
+      2,
+      3
+     ]
+    }
+   },
+   "result": {
+    "totalEarned": 12,
+    "totalMax": 24,
+    "percent": 50,
+    "questionResults": [
+     {
+      "questionId": "0cf3767f-ef9f-4e3c-a5b4-403f6a09a088",
+      "type": "single_choice",
+      "categoryId": "cat-application",
+      "sectionIds": [
+       "4a812c67-58d3-4093-8654-adde7ccd5618"
+      ],
+      "weight": 4,
+      "fraction": 0,
+      "earned": 0,
+      "correct": false,
+      "answered": true
+     },
+     {
+      "questionId": "4fdc2540-0af8-41df-9ed4-a06b5cac62b3",
+      "type": "multiple_choice",
+      "categoryId": "cat-creativity",
+      "sectionIds": [
+       "4a812c67-58d3-4093-8654-adde7ccd5618"
+      ],
+      "weight": 4,
+      "fraction": 0,
+      "earned": 0,
+      "correct": false,
+      "answered": true
+     },
+     {
+      "questionId": "c79af6e8-e720-4b45-ac10-ea4c509204ba",
+      "type": "fill_blank",
+      "categoryId": "cat-theory",
+      "sectionIds": [
+       "7807613f-8c0e-4e2e-bdd7-fbf03c94ff61"
+      ],
+      "weight": 4,
+      "fraction": 0,
+      "earned": 0,
+      "correct": false,
+      "answered": true
+     },
+     {
+      "questionId": "ac35456a-d697-4642-a158-ef21c39d0bc1",
+      "type": "matching",
+      "categoryId": "cat-math",
+      "sectionIds": [
+       "40f6a0dd-0694-482b-87f2-5ed3a93df3f4"
+      ],
+      "weight": 4,
+      "fraction": 1,
+      "earned": 4,
+      "correct": true,
+      "answered": true
+     },
+     {
+      "questionId": "26e57629-8521-4001-a55b-91b2b8dc8a4d",
+      "type": "figure_selection",
+      "categoryId": "cat-application",
+      "sectionIds": [
+       "40f6a0dd-0694-482b-87f2-5ed3a93df3f4"
+      ],
+      "weight": 4,
+      "fraction": 1,
+      "earned": 4,
+      "correct": true,
+      "answered": true
+     },
+     {
+      "questionId": "6e260518-7552-43d4-b6e7-f554f765c04d",
+      "type": "jigsaw",
+      "categoryId": "cat-creativity",
+      "sectionIds": [
+       "61253617-5d13-4e22-9b99-cef3e334e036"
+      ],
+      "weight": 4,
+      "fraction": 1,
+      "earned": 4,
+      "correct": true,
+      "answered": true
+     }
+    ],
+    "byCategory": [
+     {
+      "id": "cat-math",
+      "name": "Mathematical Talent",
+      "earned": 4,
+      "max": 4,
+      "percent": 100,
+      "level": "strong",
+      "questionCount": 1
+     },
+     {
+      "id": "cat-application",
+      "name": "Application Ability",
+      "earned": 4,
+      "max": 8,
+      "percent": 50,
+      "level": "average",
+      "questionCount": 2
+     },
+     {
+      "id": "cat-creativity",
+      "name": "Creativity",
+      "earned": 4,
+      "max": 8,
+      "percent": 50,
+      "level": "average",
+      "questionCount": 2
+     },
+     {
+      "id": "cat-theory",
+      "name": "Theoretical Ability",
+      "earned": 0,
+      "max": 4,
+      "percent": 0,
+      "level": "weak",
+      "questionCount": 1
+     }
+    ],
+    "bySection": [
+     {
+      "id": "61253617-5d13-4e22-9b99-cef3e334e036",
+      "name": "Defining Functions",
+      "earned": 4,
+      "max": 4,
+      "percent": 100,
+      "level": "strong",
+      "questionCount": 1
+     },
+     {
+      "id": "40f6a0dd-0694-482b-87f2-5ed3a93df3f4",
+      "name": "Loops",
+      "earned": 8,
+      "max": 8,
+      "percent": 100,
+      "level": "strong",
+      "questionCount": 2
+     },
+     {
+      "id": "7807613f-8c0e-4e2e-bdd7-fbf03c94ff61",
+      "name": "Conditions",
+      "earned": 0,
+      "max": 4,
+      "percent": 0,
+      "level": "weak",
+      "questionCount": 1
+     },
+     {
+      "id": "4a812c67-58d3-4093-8654-adde7ccd5618",
+      "name": "Variables and Types",
+      "earned": 0,
+      "max": 8,
+      "percent": 0,
+      "level": "weak",
+      "questionCount": 2
+     }
+    ],
+    "strongAreas": [
+     "Mathematical Talent"
+    ],
+    "weakAreas": [
+     "Theoretical Ability"
+    ],
+    "sectionsToReview": [
+     "Conditions",
+     "Variables and Types"
+    ],
+    "scaledScore": 50,
+    "totalScore": 100,
+    "passingScore": 60,
+    "passed": false,
+    "methodPercent": 50
+   }
+  },
+  {
+   "responses": {},
+   "result": {
+    "totalEarned": 0,
+    "totalMax": 24,
+    "percent": 0,
+    "questionResults": [
+     {
+      "questionId": "0cf3767f-ef9f-4e3c-a5b4-403f6a09a088",
+      "type": "single_choice",
+      "categoryId": "cat-application",
+      "sectionIds": [
+       "4a812c67-58d3-4093-8654-adde7ccd5618"
+      ],
+      "weight": 4,
+      "fraction": 0,
+      "earned": 0,
+      "correct": false,
+      "answered": false
+     },
+     {
+      "questionId": "4fdc2540-0af8-41df-9ed4-a06b5cac62b3",
+      "type": "multiple_choice",
+      "categoryId": "cat-creativity",
+      "sectionIds": [
+       "4a812c67-58d3-4093-8654-adde7ccd5618"
+      ],
+      "weight": 4,
+      "fraction": 0,
+      "earned": 0,
+      "correct": false,
+      "answered": false
+     },
+     {
+      "questionId": "c79af6e8-e720-4b45-ac10-ea4c509204ba",
+      "type": "fill_blank",
+      "categoryId": "cat-theory",
+      "sectionIds": [
+       "7807613f-8c0e-4e2e-bdd7-fbf03c94ff61"
+      ],
+      "weight": 4,
+      "fraction": 0,
+      "earned": 0,
+      "correct": false,
+      "answered": false
+     },
+     {
+      "questionId": "ac35456a-d697-4642-a158-ef21c39d0bc1",
+      "type": "matching",
+      "categoryId": "cat-math",
+      "sectionIds": [
+       "40f6a0dd-0694-482b-87f2-5ed3a93df3f4"
+      ],
+      "weight": 4,
+      "fraction": 0,
+      "earned": 0,
+      "correct": false,
+      "answered": false
+     },
+     {
+      "questionId": "26e57629-8521-4001-a55b-91b2b8dc8a4d",
+      "type": "figure_selection",
+      "categoryId": "cat-application",
+      "sectionIds": [
+       "40f6a0dd-0694-482b-87f2-5ed3a93df3f4"
+      ],
+      "weight": 4,
+      "fraction": 0,
+      "earned": 0,
+      "correct": false,
+      "answered": false
+     },
+     {
+      "questionId": "6e260518-7552-43d4-b6e7-f554f765c04d",
+      "type": "jigsaw",
+      "categoryId": "cat-creativity",
+      "sectionIds": [
+       "61253617-5d13-4e22-9b99-cef3e334e036"
+      ],
+      "weight": 4,
+      "fraction": 0,
+      "earned": 0,
+      "correct": false,
+      "answered": false
+     }
+    ],
+    "byCategory": [
+     {
+      "id": "cat-application",
+      "name": "Application Ability",
+      "earned": 0,
+      "max": 8,
+      "percent": 0,
+      "level": "weak",
+      "questionCount": 2
+     },
+     {
+      "id": "cat-creativity",
+      "name": "Creativity",
+      "earned": 0,
+      "max": 8,
+      "percent": 0,
+      "level": "weak",
+      "questionCount": 2
+     },
+     {
+      "id": "cat-math",
+      "name": "Mathematical Talent",
+      "earned": 0,
+      "max": 4,
+      "percent": 0,
+      "level": "weak",
+      "questionCount": 1
+     },
+     {
+      "id": "cat-theory",
+      "name": "Theoretical Ability",
+      "earned": 0,
+      "max": 4,
+      "percent": 0,
+      "level": "weak",
+      "questionCount": 1
+     }
+    ],
+    "bySection": [
+     {
+      "id": "7807613f-8c0e-4e2e-bdd7-fbf03c94ff61",
+      "name": "Conditions",
+      "earned": 0,
+      "max": 4,
+      "percent": 0,
+      "level": "weak",
+      "questionCount": 1
+     },
+     {
+      "id": "61253617-5d13-4e22-9b99-cef3e334e036",
+      "name": "Defining Functions",
+      "earned": 0,
+      "max": 4,
+      "percent": 0,
+      "level": "weak",
+      "questionCount": 1
+     },
+     {
+      "id": "40f6a0dd-0694-482b-87f2-5ed3a93df3f4",
+      "name": "Loops",
+      "earned": 0,
+      "max": 8,
+      "percent": 0,
+      "level": "weak",
+      "questionCount": 2
+     },
+     {
+      "id": "4a812c67-58d3-4093-8654-adde7ccd5618",
+      "name": "Variables and Types",
+      "earned": 0,
+      "max": 8,
+      "percent": 0,
+      "level": "weak",
+      "questionCount": 2
+     }
+    ],
+    "strongAreas": [],
+    "weakAreas": [
+     "Application Ability",
+     "Creativity",
+     "Mathematical Talent",
+     "Theoretical Ability"
+    ],
+    "sectionsToReview": [
+     "Conditions",
+     "Defining Functions",
+     "Loops",
+     "Variables and Types"
+    ],
+    "scaledScore": 0,
+    "totalScore": 100,
+    "passingScore": 60,
+    "passed": false,
+    "methodPercent": 0
+   }
+  },
+  {
+   "assessment": {
+    "id": "63a51ca4-df26-4716-a69a-0fdd524e2794",
+    "courseId": "course-python-0001",
+    "title": "Python Basics Quiz",
+    "type": "quiz",
+    "durationMinutes": 30,
+    "totalScore": 100,
+    "passingScore": 60,
+    "status": "published",
+    "scoringMethod": "comprehensive",
+    "categoryWeights": [
+     {
+      "categoryId": "cat-math",
+      "enabled": true,
+      "weight": 60
+     },
+     {
+      "categoryId": "cat-theory",
+      "enabled": true,
+      "weight": 40
+     }
+    ],
+    "questionIds": [
+     "0cf3767f-ef9f-4e3c-a5b4-403f6a09a088",
+     "4fdc2540-0af8-41df-9ed4-a06b5cac62b3",
+     "c79af6e8-e720-4b45-ac10-ea4c509204ba",
+     "ac35456a-d697-4642-a158-ef21c39d0bc1",
+     "26e57629-8521-4001-a55b-91b2b8dc8a4d",
+     "6e260518-7552-43d4-b6e7-f554f765c04d"
+    ],
+    "shuffleQuestions": false,
+    "createdAt": "2026-12-09T08:43:40.022Z",
+    "updatedAt": "2026-12-09T08:43:40.022Z"
+   },
+   "responses": {
+    "0cf3767f-ef9f-4e3c-a5b4-403f6a09a088": {
+     "type": "single_choice",
+     "optionId": "ee7a247b-1e36-4227-bd41-13b236f9306b"
+    },
+    "4fdc2540-0af8-41df-9ed4-a06b5cac62b3": {
+     "type": "multiple_choice",
+     "optionIds": [
+      "a1853679-f3c0-4b64-b4b9-adc761f8ae29"
+     ]
+    },
+    "c79af6e8-e720-4b45-ac10-ea4c509204ba": {
+     "type": "fill_blank",
+     "answers": {
+      "1": "when"
+     }
+    },
+    "ac35456a-d697-4642-a158-ef21c39d0bc1": {
+     "type": "matching",
+     "matches": {
+      "d119c9bb-e1bc-4dd2-b0f9-96ca7f0316db": "d119c9bb-e1bc-4dd2-b0f9-96ca7f0316db",
+      "a241bfc2-c80e-4b40-8e3b-b2bff1b0c798": "a241bfc2-c80e-4b40-8e3b-b2bff1b0c798",
+      "9b220653-deaa-46a8-9506-3808710b3336": "9b220653-deaa-46a8-9506-3808710b3336"
+     }
+    },
+    "26e57629-8521-4001-a55b-91b2b8dc8a4d": {
+     "type": "figure_selection",
+     "regionIds": [
+      "r1"
+     ]
+    },
+    "6e260518-7552-43d4-b6e7-f554f765c04d": {
+     "type": "jigsaw",
+     "placement": [
+      0,
+      1,
+      2,
+      3
+     ]
+    }
+   },
+   "result": {
+    "totalEarned": 12,
+    "totalMax": 24,
+    "percent": 50,
+    "questionResults": [
+     {
+      "questionId": "0cf3767f-ef9f-4e3c-a5b4-403f6a09a088",
+      "type": "single_choice",
+      "categoryId": "cat-application",
+      "sectionIds": [
+       "4a812c67-58d3-4093-8654-adde7ccd5618"
+      ],
+      "weight": 4,
+      "fraction": 0,
+      "earned": 0,
+      "correct": false,
+      "answered": true
+     },
+     {
+      "questionId": "4fdc2540-0af8-41df-9ed4-a06b5cac62b3",
+      "type": "multiple_choice",
+      "categoryId": "cat-creativity",
+      "sectionIds": [
+       "4a812c67-58d3-4093-8654-adde7ccd5618"
+      ],
+      "weight": 4,
+      "fraction": 0,
+      "earned": 0,
+      "correct": false,
+      "answered": true
+     },
+     {
+      "questionId": "c79af6e8-e720-4b45-ac10-ea4c509204ba",
+      "type": "fill_blank",
+      "categoryId": "cat-theory",
+      "sectionIds": [
+       "7807613f-8c0e-4e2e-bdd7-fbf03c94ff61"
+      ],
+      "weight": 4,
+      "fraction": 0,
+      "earned": 0,
+      "correct": false,
+      "answered": true
+     },
+     {
+      "questionId": "ac35456a-d697-4642-a158-ef21c39d0bc1",
+      "type": "matching",
+      "categoryId": "cat-math",
+      "sectionIds": [
+       "40f6a0dd-0694-482b-87f2-5ed3a93df3f4"
+      ],
+      "weight": 4,
+      "fraction": 1,
+      "earned": 4,
+      "correct": true,
+      "answered": true
+     },
+     {
+      "questionId": "26e57629-8521-4001-a55b-91b2b8dc8a4d",
+      "type": "figure_selection",
+      "categoryId": "cat-application",
+      "sectionIds": [
+       "40f6a0dd-0694-482b-87f2-5ed3a93df3f4"
+      ],
+      "weight": 4,
+      "fraction": 1,
+      "earned": 4,
+      "correct": true,
+      "answered": true
+     },
+     {
+      "questionId": "6e260518-7552-43d4-b6e7-f554f765c04d",
+      "type": "jigsaw",
+      "categoryId": "cat-creativity",
+      "sectionIds": [
+       "61253617-5d13-4e22-9b99-cef3e334e036"
+      ],
+      "weight": 4,
+      "fraction": 1,
+      "earned": 4,
+      "correct": true,
+      "answered": true
+     }
+    ],
+    "byCategory": [
+     {
+      "id": "cat-math",
+      "name": "Mathematical Talent",
+      "earned": 4,
+      "max": 4,
+      "percent": 100,
+      "level": "strong",
+      "questionCount": 1
+     },
+     {
+      "id": "cat-application",
+      "name": "Application Ability",
+      "earned": 4,
+      "max": 8,
+      "percent": 50,
+      "level": "average",
+      "questionCount": 2
+     },
+     {
+      "id": "cat-creativity",
+      "name": "Creativity",
+      "earned": 4,
+      "max": 8,
+      "percent": 50,
+      "level": "average",
+      "questionCount": 2
+     },
+     {
+      "id": "cat-theory",
+      "name": "Theoretical Ability",
+      "earned": 0,
+      "max": 4,
+      "percent": 0,
+      "level": "weak",
+      "questionCount": 1
+     }
+    ],
+    "bySection": [
+     {
+      "id": "61253617-5d13-4e22-9b99-cef3e334e036",
+      "name": "Defining Functions",
+      "earned": 4,
+      "max": 4,
+      "percent": 100,
+      "level": "strong",
+      "questionCount": 1
+     },
+     {
+      "id": "40f6a0dd-0694-482b-87f2-5ed3a93df3f4",
+      "name": "Loops",
+      "earned": 8,
+      "max": 8,
+      "percent": 100,
+      "level": "strong",
+      "questionCount": 2
+     },
+     {
+      "id": "7807613f-8c0e-4e2e-bdd7-fbf03c94ff61",
+      "name": "Conditions",
+      "earned": 0,
+      "max": 4,
+      "percent": 0,
+      "level": "weak",
+      "questionCount": 1
+     },
+     {
+      "id": "4a812c67-58d3-4093-8654-adde7ccd5618",
+      "name": "Variables and Types",
+      "earned": 0,
+      "max": 8,
+      "percent": 0,
+      "level": "weak",
+      "questionCount": 2
+     }
+    ],
+    "strongAreas": [
+     "Mathematical Talent"
+    ],
+    "weakAreas": [
+     "Theoretical Ability"
+    ],
+    "sectionsToReview": [
+     "Conditions",
+     "Variables and Types"
+    ],
+    "scaledScore": 55,
+    "totalScore": 100,
+    "passingScore": 60,
+    "passed": false,
+    "methodPercent": 55
+   }
+  }
+ ]
+}

@@ -1,0 +1,95 @@
+apply plugin: 'com.android.application'
+
+android {
+    compileSdkVersion 28
+    buildToolsVersion '28.0.3'
+
+    defaultConfig {
+        applicationId 'com.selfstudy.learningexplorer'
+        minSdkVersion 16
+        targetSdkVersion 28
+        versionCode 1
+        versionName '1.0.0'
+        // Vector icons are rasterised to PNG for Android 4.x at build time.
+        vectorDrawables.generatedDensities = ['mdpi', 'hdpi', 'xhdpi', 'xxhdpi']
+        multiDexEnabled false
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+
+    // Release signing reads ../keystore.properties (not in version control); without it the
+    // release build stays unsigned and the debug APK is used for testing.
+    def ksFile = rootProject.file('keystore.properties')
+    if (ksFile.exists()) {
+        def ks = new Properties()
+        ks.load(new FileInputStream(ksFile))
+        signingConfigs {
+            release {
+                storeFile file(ks['storeFile'])
+                storePassword ks['storePassword']
+                keyAlias ks['keyAlias']
+                keyPassword ks['keyPassword']
+            }
+        }
+        buildTypes.release.signingConfig signingConfigs.release
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+        }
+    }
+
+    aaptOptions {
+        // face-api models are already compressed binaries.
+        noCompress 'bin', 'json'
+    }
+
+    testOptions {
+        unitTests.returnDefaultValues = true
+        unitTests.includeAndroidResources = true
+        unitTests.all {
+            maxHeapSize = '1024m'
+        }
+    }
+
+    lintOptions {
+        abortOnError false
+    }
+}
+
+// After a signed APK is assembled, copy it to the shared self-study/installers folder:
+// release -> LearningExplorer-<version>.apk, debug -> LearningExplorer-<version>-debug.apk.
+// An unsigned release build (no keystore.properties) is not copied, since it cannot be installed.
+android.applicationVariants.all { variant ->
+    if (variant.signingConfig == null) return
+    def suffix = variant.buildType.name == 'release' ? '' : '-' + variant.buildType.name
+    def target = new File(rootProject.projectDir, '../installers')
+    variant.assembleProvider.get().doLast {
+        variant.outputs.each { output ->
+            copy {
+                from output.outputFile
+                into target
+                rename { 'LearningExplorer-' + variant.versionName + suffix + '.apk' }
+            }
+            println 'installers/LearningExplorer-' + variant.versionName + suffix + '.apk'
+        }
+    }
+}
+
+dependencies {
+    implementation 'androidx.appcompat:appcompat:1.0.2'
+    implementation 'com.google.android.material:material:1.0.0'
+    implementation 'androidx.recyclerview:recyclerview:1.0.0'
+    implementation 'androidx.cardview:cardview:1.0.0'
+    implementation 'com.google.zxing:core:3.3.3'
+
+    testImplementation 'junit:junit:4.12'
+    testImplementation 'org.json:json:20180813'
+    // Runs the data layer (SQLite, import, licenses, exams) on a simulated device on the PC.
+    testImplementation 'org.robolectric:robolectric:4.3.1'
+    testImplementation 'androidx.test:core:1.2.0'
+}

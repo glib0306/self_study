@@ -1,0 +1,89 @@
+{
+  "name": "learning-explorer",
+  "productName": "Learning Explorer",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Self-Learning Support Program - Windows Learning Browser (offline student application)",
+  "main": "dist-electron/electron/main.js",
+  "engines": {
+    "node": ">=12.22.0 <13"
+  },
+  "scripts": {
+    "dev": "node scripts/copy-vendor.js && node scripts/dev.js",
+    "build:renderer": "node scripts/copy-vendor.js && node ../node_modules/next/dist/bin/next build && node ../node_modules/next/dist/bin/next export -o out",
+    "build:electron": "node ../node_modules/typescript/bin/tsc -p tsconfig.electron.json",
+    "build": "npm run build:renderer && npm run build:electron",
+    "start": "node ../node_modules/electron/cli.js .",
+    "typecheck": "node ../node_modules/typescript/bin/tsc -p tsconfig.json --noEmit && node ../node_modules/typescript/bin/tsc -p tsconfig.electron.json --noEmit",
+    "test": "node ../node_modules/mocha/bin/mocha",
+    "dist": "npm run build && node ../node_modules/electron-builder/out/cli/cli.js --win --x64 && node ../scripts/collect-installer.js"
+  },
+  "dependencies": {
+    "jsqr": "1.4.0",
+    "qrcode": "1.5.3",
+    "sql.js": "1.8.0",
+    "xlsx": "0.18.5",
+    "yauzl": "2.10.0",
+    "yazl": "2.5.1"
+  },
+  "devDependencies": {
+    "@types/katex": "0.16.0",
+    "@types/mocha": "9.1.1",
+    "@types/node": "16.18.11",
+    "@types/qrcode": "1.5.0",
+    "@types/react": "18.0.28",
+    "@types/react-dom": "18.0.11",
+    "@types/sql.js": "1.4.4",
+    "@types/yauzl": "2.10.0",
+    "@types/yazl": "2.4.2",
+    "@vladmandic/face-api": "1.7.15",
+    "electron": "22.3.27",
+    "electron-builder": "22.10.5",
+    "highlight.js": "11.9.0",
+    "katex": "0.16.9",
+    "lucide-react": "0.263.1",
+    "mocha": "9.2.2",
+    "next": "12.3.4",
+    "react": "18.2.0",
+    "react-dom": "18.2.0",
+    "ts-node": "10.9.1",
+    "typescript": "4.9.5"
+  },
+  "build": {
+    "appId": "com.selfstudy.learningexplorer",
+    "productName": "Learning Explorer",
+    "npmRebuild": false,
+    "afterPack": "../scripts/flip-fuses.js",
+    "directories": {
+      "output": "release",
+      "buildResources": "build"
+    },
+    "files": [
+      "dist-electron/**/*",
+      "out/**/*",
+      "build/icon.png",
+      "package.json"
+    ],
+    "asarUnpack": [
+      "node_modules/sql.js/dist/sql-wasm.wasm"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true,
+      "perMachine": false,
+      "createDesktopShortcut": true,
+      "shortcutName": "Learning Explorer"
+    }
+  }
+}

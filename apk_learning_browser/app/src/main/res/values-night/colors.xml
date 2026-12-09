@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="background">#0B1220</color>
+    <color name="surface">#141E33</color>
+    <color name="surfaceAlt">#18243D</color>
+    <color name="textPrimary">#E5EAF3</color>
+    <color name="textSecondary">#9AA6BA</color>
+    <color name="divider">#26324A</color>
+    <color name="appBarStart">#1A3F8F</color>
+    <color name="appBarEnd">#112C66</color>
+    <color name="statusBar">#0E2554</color>
+    <color name="cardStroke">#22304A</color>
+    <color name="gradientStart">#2457C0</color>
+    <color name="gradientEnd">#132E70</color>
+    <color name="tintBlue">#1A2B4F</color>
+    <color name="tintPurple">#2A2150</color>
+    <color name="tintGreen">#143826</color>
+    <color name="tintAmber">#3A2E12</color>
+    <color name="tintRed">#3D1818</color>
+</resources>

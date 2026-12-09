@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Blue corner brackets around the QR picture (License page): a rounded outline whose side middles are covered. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item>
+        <shape>
+            <stroke android:width="4dp" android:color="@color/primary" />
+            <corners android:radius="18dp" />
+        </shape>
+    </item>
+    <item android:left="38dp" android:right="38dp">
+        <shape>
+            <solid android:color="@color/surface" />
+        </shape>
+    </item>
+    <item android:top="38dp" android:bottom="38dp">
+        <shape>
+            <solid android:color="@color/surface" />
+        </shape>
+    </item>
+</layer-list>

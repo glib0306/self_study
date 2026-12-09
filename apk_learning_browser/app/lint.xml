@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- The platform AES-GCM path is used only when AesGcm.usePlatform is set (Android 4.4+, see Store);
+         Android 4.1-4.3 use the bundled implementation. The core package stays free of android.* imports. -->
+    <issue id="NewApi">
+        <ignore path="src/main/java/com/selfstudy/learningexplorer/core/AesGcm.java" />
+    </issue>
+    <!-- Text is translated at run time (ui/T.java). -->
+    <issue id="HardcodedText" severity="ignore" />
+    <issue id="SetTextI18n" severity="ignore" />
+</lint>

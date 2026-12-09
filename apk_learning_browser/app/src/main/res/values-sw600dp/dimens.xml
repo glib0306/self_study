@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Tablets: more columns and wider margins (responsive layouts, SRS 7.3). -->
+    <dimen name="page_padding">28dp</dimen>
+    <integer name="tile_columns">4</integer>
+    <integer name="stat_columns">4</integer>
+</resources>

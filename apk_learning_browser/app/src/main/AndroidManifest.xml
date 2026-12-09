@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.selfstudy.learningexplorer">
+
+    <!-- Camera: license QR scanning and face sign-in (pictures stay on the device). -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <!-- Reading .pau files from the Download folder (Downloads page) and .pau / .slspstatus files from the walbong folder. -->
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" />
+    <!-- Writing .slspsync synchronisation files into the walbong folder by path (Android 4.1 - 10);
+         Android 11+ writes through the folder the student grants in the system folder picker. -->
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
+
+    <uses-feature android:name="android.hardware.camera" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.front" android:required="false" />
+    <uses-feature android:name="android.hardware.camera.autofocus" android:required="false" />
+
+    <!-- No INTERNET permission: the app works fully offline; nothing is sent anywhere
+         (synchronisation is by files the student exports and imports).
+         Backups are disabled so protected data and keys never leave the device. -->
+    <application
+        android:name=".App"
+        android:allowBackup="false"
+        android:fullBackupContent="false"
+        android:icon="@mipmap/ic_launcher"
+        android:label="Learning Explorer"
+        android:roundIcon="@mipmap/ic_launcher"
+        android:supportsRtl="true"
+        android:theme="@style/Theme.LE"
+        android:usesCleartextTraffic="false">
+
+        <activity
+            android:name=".ui.LoginActivity"
+            android:theme="@style/Theme.LE.Splash"
+            android:windowSoftInputMode="adjustResize">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- "Open with Learning Explorer" for .pau course packages. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="content" />
+                <data android:scheme="file" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/x-pau" />
+            </intent-filter>
+        </activity>
+        <activity android:name=".ui.MainActivity" android:launchMode="singleTask" />
+        <activity android:name=".ui.ReaderActivity" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize" />
+        <activity android:name=".ui.ExamActivity" android:windowSoftInputMode="adjustResize" />
+        <activity android:name=".ui.ResultActivity" />
+        <activity android:name=".ui.FaceActivity" android:screenOrientation="portrait" />
+        <activity android:name=".ui.ScanActivity" android:screenOrientation="portrait" />
+        <activity android:name=".ui.VideoActivity" android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize" />
+    </application>
+</manifest>

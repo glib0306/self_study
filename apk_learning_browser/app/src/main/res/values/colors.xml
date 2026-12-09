@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Brand blue of the Learning Explorer (same as the Windows sidebar gradient). -->
+    <color name="primary">#2563EB</color>
+    <color name="primaryDark">#163A96</color>
+    <color name="gradientStart">#2F6FE4</color>
+    <color name="gradientEnd">#163A96</color>
+    <color name="accent">#2563EB</color>
+    <color name="scoreYellow">#FFD43B</color>
+    <color name="appBarStart">#1F5BD0</color>
+    <color name="appBarEnd">#17449F</color>
+    <color name="statusBar">#17449F</color>
+    <color name="cardStroke">#E6ECF5</color>
+
+    <color name="background">#F2F5FB</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="surfaceAlt">#F5F8FE</color>
+    <color name="textPrimary">#111827</color>
+    <color name="textSecondary">#5B6474</color>
+    <color name="divider">#E3E8F0</color>
+
+    <color name="tintBlue">#EAF1FF</color>
+    <color name="tintPurple">#F2ECFF</color>
+    <color name="tintGreen">#E7F7EE</color>
+    <color name="tintAmber">#FFF5DB</color>
+    <color name="tintRed">#FDECEC</color>
+
+    <color name="blue">#2563EB</color>
+    <color name="purple">#7C3AED</color>
+    <color name="green">#16A34A</color>
+    <color name="amber">#D97706</color>
+    <color name="red">#DC2626</color>
+    <color name="greenChip">#22C55E</color>
+</resources>

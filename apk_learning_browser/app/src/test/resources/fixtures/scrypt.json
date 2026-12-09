@@ -1,0 +1,29 @@
+[
+ {
+  "password": "password",
+  "salt": "NaCl",
+  "N": 1024,
+  "r": 8,
+  "p": 16,
+  "len": 64,
+  "hex": "fdbabe1c9d3472007856e7190d01e9fe7c6ad7cbc8237830e77376634b3731622eaf30d92e22a3886ff109279d9830dac727afb94a83ee6d8360cbdfa2cc0640"
+ },
+ {
+  "password": "PY-7K2Q-9M4D-3X8B-5N6R",
+  "salt": "slsp-license/1|lid|HW-5E1F7E57A001",
+  "N": 16384,
+  "r": 8,
+  "p": 1,
+  "len": 32,
+  "hex": "424a178f2700754ffca38227156cd13dadb863d59e385eb2af39eaa691414188"
+ },
+ {
+  "password": "Learn12345",
+  "salt": "salt-1234567890ab",
+  "N": 16384,
+  "r": 8,
+  "p": 1,
+  "len": 64,
+  "hex": "7e885d9c7ae1f862e13ea1deba2e76d4bcfa5a2e90cf8ad20c5931b8fbf05d7b4b98da06fc9141e4afada5e082efaf6291f0dd54bd7c77c5ed4e609474119e96"
+ }
+]

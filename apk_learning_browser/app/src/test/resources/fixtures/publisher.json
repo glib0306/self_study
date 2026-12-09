@@ -1,0 +1,7 @@
+{
+ "fingerprint": "2fa0183c2212fe7d5147a946582ff3697582e3e5782f5e8c499dd10293b38e8b",
+ "der": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEHVPghC62ywB4cnHwsxfpYcO1B5LVF1f/N1VD+p/n+OXlk2fmTNRDN6/fpkUSG7vzM9QXg9Q78I8/q0X79nzwrg==",
+ "pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEHVPghC62ywB4cnHwsxfpYcO1B5LV\nF1f/N1VD+p/n+OXlk2fmTNRDN6/fpkUSG7vzM9QXg9Q78I8/q0X79nzwrg==\n-----END PUBLIC KEY-----\n",
+ "strangerFingerprint": "2f550f124fa06764b115a3d60a8eddf3aad2e3009590bcb98eaf532a0ce109d5",
+ "strangerDer": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAELv1jdz7gcaz2LlEQgrDhnkEopDTxl4KsUC4U0Hyjh6b4w6t4PadRgDjMDQrc+7pxstCZ+PSEA1SjdWpc/TB2Qw=="
+}

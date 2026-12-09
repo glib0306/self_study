@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <dimen name="page_padding">16dp</dimen>
+    <dimen name="card_radius">16dp</dimen>
+    <integer name="tile_columns">2</integer>
+    <integer name="stat_columns">2</integer>
+    <dimen name="content_max_width">720dp</dimen>
+</resources>

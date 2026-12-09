@@ -1,0 +1,79 @@
+[
+  {
+    "name": "single choice correct",
+    "spec": { "type": "single_choice", "options": [{ "id": "a", "text": "A", "imageAssetId": null }, { "id": "b", "text": "B", "imageAssetId": null }], "correctOptionId": "a", "shuffle": false },
+    "scoringMode": "all_or_nothing", "weight": 10,
+    "response": { "type": "single_choice", "optionId": "a" },
+    "expectedEarned": 10
+  },
+  {
+    "name": "single choice wrong",
+    "spec": { "type": "single_choice", "options": [{ "id": "a", "text": "A", "imageAssetId": null }, { "id": "b", "text": "B", "imageAssetId": null }], "correctOptionId": "a", "shuffle": false },
+    "scoringMode": "partial", "weight": 10,
+    "response": { "type": "single_choice", "optionId": "b" },
+    "expectedEarned": 0
+  },
+  {
+    "name": "multiple choice partial: 2 of 3 correct, 1 wrong",
+    "spec": { "type": "multiple_choice", "options": [{ "id": "a", "text": "A", "imageAssetId": null }, { "id": "b", "text": "B", "imageAssetId": null }, { "id": "c", "text": "C", "imageAssetId": null }, { "id": "d", "text": "D", "imageAssetId": null }], "correctOptionIds": ["a", "b", "c"], "shuffle": false },
+    "scoringMode": "partial", "weight": 9,
+    "response": { "type": "multiple_choice", "optionIds": ["a", "b", "d"] },
+    "expectedEarned": 3
+  },
+  {
+    "name": "multiple choice all-or-nothing with one missing",
+    "spec": { "type": "multiple_choice", "options": [{ "id": "a", "text": "A", "imageAssetId": null }, { "id": "b", "text": "B", "imageAssetId": null }], "correctOptionIds": ["a", "b"], "shuffle": false },
+    "scoringMode": "all_or_nothing", "weight": 5,
+    "response": { "type": "multiple_choice", "optionIds": ["a"] },
+    "expectedEarned": 0
+  },
+  {
+    "name": "fill blank case-insensitive with extra spaces",
+    "spec": { "type": "fill_blank", "template": "Capital: [[1]], river: [[2]]", "blanks": [{ "id": "1", "acceptedAnswers": ["Paris"], "caseSensitive": false }, { "id": "2", "acceptedAnswers": ["Seine"], "caseSensitive": true }] },
+    "scoringMode": "partial", "weight": 10,
+    "response": { "type": "fill_blank", "answers": { "1": "  paris ", "2": "seine" } },
+    "expectedEarned": 5
+  },
+  {
+    "name": "matching 2 of 3 pairs",
+    "spec": { "type": "matching", "pairs": [{ "id": "p1", "left": "a", "right": "1" }, { "id": "p2", "left": "b", "right": "2" }, { "id": "p3", "left": "c", "right": "3" }], "distractors": [] },
+    "scoringMode": "partial", "weight": 6,
+    "response": { "type": "matching", "matches": { "p1": "p1", "p2": "p2", "p3": "p1" } },
+    "expectedEarned": 4
+  },
+  {
+    "name": "figure selection exact",
+    "spec": { "type": "figure_selection", "imageAssetId": "img", "regions": [{ "id": "r1", "label": "", "x": 0, "y": 0, "width": 0.5, "height": 0.5, "correct": true }, { "id": "r2", "label": "", "x": 0.5, "y": 0.5, "width": 0.5, "height": 0.5, "correct": false }] },
+    "scoringMode": "all_or_nothing", "weight": 4,
+    "response": { "type": "figure_selection", "regionIds": ["r1"] },
+    "expectedEarned": 4
+  },
+  {
+    "name": "audio text answer",
+    "spec": { "type": "audio_listening", "audioAssetId": "aud", "maxPlays": 0, "answerMode": "text", "options": [], "correctOptionIds": [], "acceptedAnswers": ["hello world"], "caseSensitive": false },
+    "scoringMode": "all_or_nothing", "weight": 3,
+    "response": { "type": "audio_listening", "optionIds": [], "text": "Hello   World" },
+    "expectedEarned": 3
+  },
+  {
+    "name": "jigsaw 7 of 9 pieces in place",
+    "spec": { "type": "jigsaw", "imageAssetId": "img", "rows": 3, "cols": 3, "timeLimitSeconds": 0 },
+    "scoringMode": "partial", "weight": 9,
+    "response": { "type": "jigsaw", "placement": [0, 1, 2, 3, 4, 5, 6, 8, 7] },
+    "expectedEarned": 7
+  },
+  {
+    "name": "jigsaw all-or-nothing solved",
+    "spec": { "type": "jigsaw", "imageAssetId": "img", "rows": 2, "cols": 2, "timeLimitSeconds": 0 },
+    "scoringMode": "all_or_nothing", "weight": 15,
+    "response": { "type": "jigsaw", "placement": [0, 1, 2, 3] },
+    "expectedEarned": 15
+  },
+  {
+    "name": "response of the wrong type scores zero",
+    "spec": { "type": "jigsaw", "imageAssetId": "img", "rows": 2, "cols": 2, "timeLimitSeconds": 0 },
+    "scoringMode": "partial", "weight": 15,
+    "response": { "type": "single_choice", "optionId": "a" },
+    "expectedEarned": 0
+  }
+]

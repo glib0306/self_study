@@ -1,0 +1,8 @@
+node_modules/
+out/
+.next/
+dist-electron/
+release/
+public/vendor/
+public/models/
+*.tsbuildinfo

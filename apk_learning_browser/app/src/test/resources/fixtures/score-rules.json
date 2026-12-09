@@ -1,0 +1,46 @@
+{
+ "rules": {
+  "minScore": 0,
+  "maxScore": 1000,
+  "sectionCompleted": 5,
+  "practiceCorrect": 2,
+  "practiceWrong": -1,
+  "examPassed": 20,
+  "examFailed": -10,
+  "examPerfect": 10,
+  "examPercentFactor": 0.5,
+  "firstAttemptOnly": true
+ },
+ "exam": [
+  {
+   "percent": 100,
+   "passed": true,
+   "passing": 60,
+   "points": 50
+  },
+  {
+   "percent": 59.5,
+   "passed": false,
+   "passing": 60,
+   "points": -10
+  },
+  {
+   "percent": 75,
+   "passed": true,
+   "passing": 60,
+   "points": 28
+  },
+  {
+   "percent": 0,
+   "passed": false,
+   "passing": 60,
+   "points": -40
+  },
+  {
+   "percent": 60,
+   "passed": true,
+   "passing": 60,
+   "points": 20
+  }
+ ]
+}

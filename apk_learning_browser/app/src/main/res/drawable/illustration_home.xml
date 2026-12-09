@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Home header illustration: waves and an open book (original artwork). -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="360dp"
+    android:height="130dp"
+    android:viewportWidth="360"
+    android:viewportHeight="130">
+    <path android:fillColor="#3359A8F5" android:pathData="M0,70 C60,40 120,95 180,70 C240,45 300,90 360,62 L360,130 L0,130 Z" />
+    <path android:fillColor="#4D7BC0FF" android:pathData="M0,92 C70,70 130,112 200,90 C260,72 310,100 360,86 L360,130 L0,130 Z" />
+    <path android:fillColor="#80BFDCFF" android:pathData="M0,112 C80,98 150,124 220,110 C280,99 320,116 360,108 L360,130 L0,130 Z" />
+    <!-- book shadow -->
+    <path android:fillColor="#33102A6B" android:pathData="M196,112 L326,112 C320,118 300,121 262,121 C224,121 202,118 196,112 Z" />
+    <!-- stack of closed books -->
+    <path android:fillColor="#FFDCE8FF" android:pathData="M300,86 L338,86 L338,100 L300,100 Z" />
+    <path android:fillColor="#FF9DBDF5" android:pathData="M300,86 L338,86 L338,89 L300,89 Z" />
+    <path android:fillColor="#FFF4F8FF" android:pathData="M296,100 L340,100 L340,112 L296,112 Z" />
+    <path android:fillColor="#FF7FA6EE" android:pathData="M296,100 L340,100 L340,103 L296,103 Z" />
+    <!-- open book: left and right pages -->
+    <path android:fillColor="#FFFFFFFF" android:pathData="M262,58 C246,48 222,46 204,50 L204,104 C222,99 246,101 262,110 Z" />
+    <path android:fillColor="#FFF1F6FF" android:pathData="M262,58 C278,48 302,46 320,50 L320,104 C302,99 278,101 262,110 Z" />
+    <path android:fillColor="#00000000" android:strokeColor="#FF9DBDF5" android:strokeWidth="1.4" android:pathData="M262,58 L262,110" />
+    <path android:fillColor="#00000000" android:strokeColor="#FFB6CCF2" android:strokeWidth="1.6" android:strokeLineCap="round"
+        android:pathData="M214,62 C228,59 242,60 252,65 M214,72 C228,69 242,70 252,75 M214,82 C228,79 242,80 252,85 M272,65 C282,60 296,59 310,62 M272,75 C282,70 296,69 310,72 M272,85 C282,80 296,79 310,82" />
+    <!-- sparkles -->
+    <path android:fillColor="#CCFFFFFF" android:pathData="M60,30 l3,7 l7,3 l-7,3 l-3,7 l-3,-7 l-7,-3 l7,-3 Z" />
+    <path android:fillColor="#99FFFFFF" android:pathData="M150,20 l2,4 l4,2 l-4,2 l-2,4 l-2,-4 l-4,-2 l4,-2 Z" />
+    <path android:fillColor="#FFFFD43B" android:pathData="M330,24 m-10,0 a10,10 0 1,0 20,0 a10,10 0 1,0 -20,0" />
+</vector>
