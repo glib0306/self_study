@@ -16,3 +16,7 @@ installers/
 # Sample license QR codes: real, unbound licenses, kept local only
 /sample_course/licenses-*/
 
+
+# Course packages stay local (Android test fixtures excepted)
+*.pau
+!apk_learning_browser/app/src/test/resources/fixtures/*.pau
