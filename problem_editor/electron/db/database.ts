@@ -2,7 +2,8 @@
  * SQLite storage through sql.js (SQLite compiled to WebAssembly). It needs no
  * native module rebuild, which keeps the build working with Node 12 on
  * Windows 7. The database lives in memory and is written atomically to disk
- * shortly after every change and on exit.
+ * shortly after every change and on exit. With a codec the file is
+ * encrypted at rest (AES-256-GCM, key protected by DPAPI; see dbCodec.ts).
  */
 import * as fs from 'fs';
 import * as path from 'path';
@@ -23,22 +24,35 @@ function normalizeParams(params?: SqlParams): any {
   return out;
 }
 
+/** Optional encryption of the file at rest (services/dbCodec.ts). */
+export interface DbCodec {
+  encode(plain: Buffer): Buffer;
+  decode(stored: Buffer): Buffer;
+}
+
 export class Db {
   private saveTimer: NodeJS.Timeout | null = null;
   private dirty = false;
   private txDepth = 0;
 
-  private constructor(private sql: Database, readonly file: string) {}
+  private constructor(private sql: Database, readonly file: string, private codec: DbCodec | null) {}
 
-  static async open(file: string, wasmDir?: string): Promise<Db> {
+  get encrypted(): boolean {
+    return !!this.codec;
+  }
+
+  static async open(file: string, wasmDir?: string, codec: DbCodec | null = null): Promise<Db> {
     const dir = wasmDir || path.dirname(require.resolve('sql.js'));
     const SQL = await initSqlJs({ locateFile: (f: string) => path.join(dir, f) });
     fs.mkdirSync(path.dirname(file), { recursive: true });
-    const data = fs.existsSync(file) ? fs.readFileSync(file) : null;
-    const db = new Db(data ? new SQL.Database(new Uint8Array(data)) : new SQL.Database(), file);
+    const stored = fs.existsSync(file) ? fs.readFileSync(file) : null;
+    const plainBefore = !!stored && stored.slice(0, 16).toString('latin1') === 'SQLite format 3\u0000';
+    const data = stored && codec ? codec.decode(stored) : stored;
+    const db = new Db(data ? new SQL.Database(new Uint8Array(data)) : new SQL.Database(), file, codec);
     db.sql.run('PRAGMA foreign_keys = ON');
     db.migrate();
-    if (!data) db.saveNow();
+    // New databases, and plain ones from older versions, are written (encrypted) at once.
+    if (!data || (codec && plainBefore)) db.saveNow();
     return db;
   }
 
@@ -130,7 +144,8 @@ export class Db {
     // sql.js resets connection pragmas on export.
     this.sql.run('PRAGMA foreign_keys = ON');
     const tmp = this.file + '.tmp';
-    fs.writeFileSync(tmp, Buffer.from(bytes));
+    const plain = Buffer.from(bytes);
+    fs.writeFileSync(tmp, this.codec ? this.codec.encode(plain) : plain);
     fs.renameSync(tmp, this.file);
     this.dirty = false;
   }

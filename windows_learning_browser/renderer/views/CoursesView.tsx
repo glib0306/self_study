@@ -1,6 +1,6 @@
 /** Course library (SRS 6.4: import course packages, view authorized courses). */
 import React, { useEffect, useState } from 'react';
-import { BookOpen, FileUp, Info, LayoutGrid, List, Lock, PlayCircle, QrCode, RefreshCw, RotateCcw, Search, ShieldAlert, ShieldCheck, Trash2 } from 'lucide-react';
+import { BookOpen, Download, FileUp, ListChecks, Info, LayoutGrid, List, Lock, PlayCircle, QrCode, RefreshCw, RotateCcw, Search, ShieldAlert, Trash2 } from 'lucide-react';
 import { CourseSummary, ImportOutcome } from '../../shared/browser';
 import { api } from '../lib/api';
 import { Translate, useApp, useLoad } from '../lib/app';
@@ -51,6 +51,94 @@ export async function importPackages(app: ReturnType<typeof useApp>): Promise<Im
   return outcomes;
 }
 
+type CatalogRow = Awaited<ReturnType<typeof api.library.catalog>>[number];
+
+/**
+ * Courses of the course list (.pcs) from the QR License Number Generator:
+ * the student ticks the courses they need and installs them from the .pau
+ * files beside the course list.
+ */
+function CatalogPanel(props: { rows: CatalogRow[]; onChanged: () => void }) {
+  const app = useApp();
+  const t = app.t;
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const installable = props.rows.filter((r) => r.installed !== 'this');
+  const toggle = (id: string) => {
+    const n = new Set(picked);
+    if (n.has(id)) n.delete(id);
+    else n.add(id);
+    setPicked(n);
+  };
+  const install = async () => {
+    setBusy(true);
+    const out = await app.run(() => api.library.installFromCatalog(Array.from(picked)));
+    setBusy(false);
+    if (!out) return;
+    const ok = out.filter((r) => r.ok).length;
+    const failed = out.filter((r) => !r.ok);
+    if (ok) app.notify(t('{n} course(s) installed.', { n: ok }), 'success');
+    failed.forEach((r) => app.notify((r.title ? r.title + ': ' : '') + r.message, 'error'));
+    setPicked(new Set());
+    props.onChanged();
+  };
+  const all = installable.length > 0 && installable.every((r) => picked.has(r.packageId));
+  return (
+    <Card
+      title={t('Course list')}
+      icon={ListChecks}
+      actions={
+        <button className="btn primary sm" disabled={busy || picked.size === 0} onClick={install} data-testid="catalog-install">
+          <Download size={14} /> {busy ? t('Installing…') : t('Install selected ({n})', { n: picked.size })}
+        </button>
+      }
+    >
+      <div className="table-wrap" data-testid="catalog">
+        <table className="table">
+          <thead>
+            <tr>
+              <th style={{ width: 32 }}>
+                <input type="checkbox" checked={all} disabled={!installable.length} onChange={() => setPicked(all ? new Set() : new Set(installable.map((r) => r.packageId)))} />
+              </th>
+              <th>{t('Course')}</th>
+              <th>{t('Version')}</th>
+              <th>{t('Size')}</th>
+              <th>{t('Price')}</th>
+              <th>{t('Status')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {props.rows.map((r) => (
+              <tr key={r.packageId} className="clickable" onClick={() => r.installed !== 'this' && toggle(r.packageId)} data-package={r.packageId}>
+                <td>
+                  <input type="checkbox" checked={picked.has(r.packageId)} disabled={r.installed === 'this'} onChange={() => toggle(r.packageId)} onClick={(e) => e.stopPropagation()} />
+                </td>
+                <td>
+                  <b>{r.title}</b>
+                  <div className="small muted">{r.code}</div>
+                </td>
+                <td>v{r.versionLabel}</td>
+                <td>{formatBytes(r.size)}</td>
+                <td>{r.price === null ? '—' : r.price + ' ' + r.currency}</td>
+                <td>
+                  {r.installed === 'this' ? (
+                    <Badge color="green">{t('Installed')}</Badge>
+                  ) : r.installed === 'other' ? (
+                    <Badge color="amber">{t('Other version installed')}</Badge>
+                  ) : (
+                    <Badge color="gray">{t('Not installed')}</Badge>
+                  )}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="small muted mt-sm">{t('From {name}. Keep the .pau files in the same folder as the .pcs file.', { name: props.rows[0] ? props.rows[0].issuerName : '' })}</div>
+    </Card>
+  );
+}
+
 function CourseCard(props: { c: CourseSummary; selected: boolean; onSelect: () => void; onOpen: () => void; list: boolean; t: Translate }) {
   const c = props.c;
   const t = props.t;
@@ -90,6 +178,14 @@ export function CoursesView() {
   const app = useApp();
   const t = app.t;
   const [courses, reload] = useLoad<CourseSummary[]>(() => api.library.list(), [app.version], []);
+  const [catalog, reloadCatalog] = useLoad<CatalogRow[]>(() => api.library.catalog(), [app.version], []);
+  const importCatalog = async () => {
+    const r = await app.run(() => api.library.importCatalog());
+    if (!r) return;
+    app.notify(t('Course list of {name} imported: {n} course(s). Tick the courses you need and install them.', { name: r.issuerName, n: r.courses }), 'success');
+    reloadCatalog();
+    app.bump();
+  };
   const [filter, setFilter] = useState<Filter>('all');
   const [query, setQuery] = useState('');
   const [list, setList] = useState(false);
@@ -151,14 +247,14 @@ export function CoursesView() {
         subtitle={t('Courses imported on this computer')}
         actions={
           <>
-            <button className="btn primary" onClick={() => importPackages(app)} data-testid="import">
+            <button className="btn primary" onClick={importCatalog} data-testid="import-catalog">
+              <ListChecks size={16} /> {t('Import course list (.pcs)')}
+            </button>
+            <button className="btn" onClick={() => importPackages(app)} data-testid="import">
               <FileUp size={16} /> {t('Import (.pau)')}
             </button>
             <button className="btn" onClick={reload}>
               <RefreshCw size={16} /> {t('Refresh')}
-            </button>
-            <button className="btn" disabled={!sel} onClick={() => sel && app.run(() => api.library.verify(sel.courseId), t('Package integrity verified: the signature and all content hashes are valid.'))}>
-              <ShieldCheck size={16} /> {t('Verify')}
             </button>
             <button className="btn danger" disabled={!sel} onClick={() => sel && remove(sel)}>
               <Trash2 size={16} /> {t('Remove')}
@@ -166,6 +262,17 @@ export function CoursesView() {
           </>
         }
       />
+      {catalog.length > 0 && (
+        <div className="mb">
+          <CatalogPanel
+            rows={catalog}
+            onChanged={() => {
+              reloadCatalog();
+              app.bump();
+            }}
+          />
+        </div>
+      )}
       <div className="split" style={{ gridTemplateColumns: 'minmax(0, 1fr) 320px' }}>
         <div className="card">
           <div className="row wrap mb">

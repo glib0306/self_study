@@ -6,6 +6,7 @@ import android.content.Context;
 import androidx.test.core.app.ApplicationProvider;
 
 import com.selfstudy.learningexplorer.core.Bytes;
+import com.selfstudy.learningexplorer.core.CourseCatalog;
 import com.selfstudy.learningexplorer.core.LicenseToken;
 import com.selfstudy.learningexplorer.core.ScoreRules;
 import com.selfstudy.learningexplorer.core.UserException;
@@ -112,6 +113,95 @@ public class ServiceFlowTest {
         return out;
     }
 
+    private static String text(String name) throws Exception {
+        try (InputStream in = new FileInputStream(fixture(name))) {
+            return Bytes.utf8(Bytes.readAll(in, 1 << 24));
+        }
+    }
+
+    /** A fixture .pau offered under another file name (as in the walbong folder). */
+    private static Library.PackageSource source(final String fixtureName, final String shownName) {
+        return new Library.PackageSource() {
+            @Override
+            public String name() {
+                return shownName;
+            }
+
+            @Override
+            public long size() {
+                try {
+                    return fixture(fixtureName).length();
+                } catch (Exception e) {
+                    return -1;
+                }
+            }
+
+            @Override
+            public InputStream open() throws Exception {
+                return new FileInputStream(fixture(fixtureName));
+            }
+        };
+    }
+
+    /**
+     * Course list (.pcs) of a QR License Number Generator that is not linked
+     * with the Problem Editor: the list is verified, its courses are installed
+     * without confirming a publisher, and the generator's licenses open
+     * exactly the listed packages.
+     */
+    @Test
+    public void courseListFromGenerator() throws Exception {
+        store.accounts.register("student2", "Casey Student", "Learn12345");
+        JSONObject cl = json("course-list.json");
+        String courseId = expected.getString("courseId");
+
+        assertTrue(failure(() -> store.library.importCatalog(text("course-list-forged.pcs"))).contains("signature"));
+        assertTrue(failure(() -> store.library.importCatalog("{\"body\":{},\"signature\":\"x\"}")).contains("not a course list"));
+        assertTrue(store.library.catalog().isEmpty());
+
+        CourseCatalog c = store.library.importCatalog(text("course-list.pcs"));
+        assertEquals(cl.getString("issuerFingerprint"), c.issuerFingerprint);
+        assertEquals("Education Center", c.issuerName);
+        List<Library.CatalogCourse> rows = store.library.catalog();
+        assertEquals(1, rows.size());
+        assertEquals(cl.getString("packageId"), rows.get(0).packageId);
+        assertEquals(cl.getString("headerSha256"), rows.get(0).headerSha256);
+        assertEquals(25.0, rows.get(0).price, 0.0001);
+        assertEquals("PY-101", rows.get(0).code);
+        assertNull(rows.get(0).installed);
+
+        // Header of a package read from a stream (no copy): identifies the listed file.
+        try (InputStream in = new FileInputStream(fixture("course.pau"))) {
+            assertEquals(cl.getString("headerSha256"), CourseCatalog.headerSha256(in));
+        }
+
+        // Missing file: a clear message, nothing installed.
+        List<Library.InstallOutcome> none = store.library.installFromCatalog(java.util.Collections.singletonList(rows.get(0).packageId),
+            java.util.Collections.singletonList(source("stranger.pau", "course.pau")));
+        assertFalse(none.get(0).ok);
+        assertTrue(none.get(0).message, none.get(0).message.contains("was not found"));
+
+        // Renamed copy beside another package: found by its signed header and installed.
+        List<Library.InstallOutcome> out = store.library.installFromCatalog(java.util.Collections.singletonList(rows.get(0).packageId),
+            java.util.Arrays.asList(source("stranger.pau", "other.pau"), source("course.pau", "Python copy.pau")));
+        assertTrue(out.get(0).message, out.get(0).ok);
+        assertEquals("this", store.library.catalog().get(0).installed);
+        Library.Pkg p = store.library.packageFor(courseId);
+        assertTrue("listed package must be trusted without confirming its publisher", store.library.packageTrusted(p));
+        assertFalse(store.library.isTrusted(p.publisherFp));
+        assertTrue(failure(() -> store.library.load(courseId)).contains("not authorized"));
+
+        // The generator's license (device-bound, QR only) opens the listed package.
+        assertEquals(LicenseToken.ACTIVE, store.licenses.activate(cl.getJSONObject("listed").getString("compact"), null).state);
+        assertNotNull(store.library.load(courseId));
+
+        // A package the list does not name stays closed to that generator.
+        store.library.remove(courseId);
+        importFile("stranger.pau");
+        String why = failure(() -> store.licenses.activate(cl.getJSONObject("notListed").getString("token"), null));
+        assertTrue(why, why.contains("different publisher"));
+    }
+
     @Test
     public void studentJourney() throws Exception {
         // Registration: initial learning score of 500 (SRS 6.3).
@@ -172,6 +262,15 @@ public class ServiceFlowTest {
         assertFalse(p3.correct);
         assertEquals(-1, p3.scoreDelta);
         assertEquals(506, store.score.current(s.id));
+        // Adaptive practice: the wrongly answered question comes first and is recommended, the mastered one last.
+        String q0 = qs.getJSONObject(0).getString("id");
+        String q1 = qs.getJSONObject(1).getString("id");
+        com.selfstudy.learningexplorer.core.Adaptive.Ranking ranking = store.learning.practiceRanking(courseId, qs);
+        assertEquals(q1, ranking.order.get(0));
+        assertEquals(q0, ranking.order.get(ranking.order.size() - 1));
+        assertTrue(ranking.hints.get(q1).recommended);
+        assertTrue(ranking.hints.get(q0).mastered);
+        assertEquals(506, store.score.current(s.id));
         store.learning.addNote(courseId, first, "Variables", "Strings are immutable.");
         assertEquals(1, store.learning.notes(courseId, first).size());
         assertTrue(store.learning.toggleBookmark(courseId, first));
@@ -222,6 +321,14 @@ public class ServiceFlowTest {
         assertEquals(100, rec.getDouble("percent"), 1e-9);
         assertEquals(0, export.getJSONArray("results").getJSONObject(0).getDouble("percent"), 1e-9);
         assertTrue(rec.getJSONObject("questionFractions").length() == 6);
+        // The teacher sees question names and correct answers, not only IDs.
+        assertEquals(6, rec.getJSONObject("questionTitles").length());
+        java.util.Iterator<String> qids = rec.getJSONObject("questionTitles").keys();
+        while (qids.hasNext()) {
+            String qid = qids.next();
+            assertTrue(qid, rec.getJSONObject("questionTitles").getString(qid).length() > 0 && !rec.getJSONObject("questionTitles").getString(qid).equals(qid));
+        }
+        assertTrue(rec.getJSONObject("questionAnswers").length() >= 5);
 
         // Reports.
         Reports.Dashboard d = store.reports.dashboard();
@@ -253,18 +360,14 @@ public class ServiceFlowTest {
         List<Reports.CourseSummary> courses = store.reports.courses();
         assertEquals("1.1.0", courses.get(0).versionLabel);
 
-        // Score rules are validated and apply to later events.
-        Settings st = store.settings();
-        try {
-            ScoreRules.validate(new JSONObject().put("minScore", 900).put("maxScore", 100), st.scoreRules);
-            fail("invalid rules accepted");
-        } catch (UserException expectedError) {
-            // ok
-        }
-        st.scoreRules = ScoreRules.validate(new JSONObject().put("sectionCompleted", 7), st.scoreRules);
-        store.saveSettings(st);
+        // Score rules are fixed: rules saved by an older version are ignored.
+        store.db.setSetting("settings", new JSONObject().put("scoreRules", new JSONObject().put("sectionCompleted", 7).put("minScore", 0)).toString());
+        Store.resetForTests();
+        store = Store.get(context);
+        store.accounts.login("student1", "Learn12345");
+        assertEquals(-100, store.score.rules().minScore);
         String second = flat.get(1).section.getString("id");
-        assertEquals(7, store.learning.complete(courseId, second));
+        assertEquals(5, store.learning.complete(courseId, second));
 
         // Sync outbox recorded every kind of change while offline (SRS 7.4).
         for (String e : new String[] {SyncOutbox.STUDENT, SyncOutbox.LICENSE, SyncOutbox.PROGRESS, SyncOutbox.RESULT, SyncOutbox.SCORE})
@@ -298,6 +401,147 @@ public class ServiceFlowTest {
         store.library.load(courseId);
         // The fixed QR-only secret is not stored as a license number.
         assertFalse(store.db.rows("SELECT * FROM licenses").toString().contains("SLSP-QR-ONLY-V2"));
+    }
+
+    @Test
+    public void scoreBelowZeroLocksStudyingUntilAScoreCodeIsRedeemed() throws Exception {
+        final JSONObject codes = json("score-codes.json");
+        final Student s = store.accounts.register("student1", "Alex Student", "Learn12345");
+        // Without a trusted publisher no code can be checked.
+        assertTrue(failure(() -> store.score.redeem(codes.getString("anyStudent"))).contains("No trusted course publisher"));
+        importFile("course.pau");
+        final String courseId = expected.getString("courseId");
+        store.library.trustPackagePublisher(courseId);
+        store.licenses.activate(lic.getJSONObject("qrOnly").getString("token"), null);
+        final JSONObject doc = store.library.load(courseId);
+        final String section = Learning.flatSections(doc).get(0).section.getString("id");
+        final String question = expected.getJSONArray("questionIds").getString(0);
+        assertFalse(store.score.isBlocked(s.id));
+        store.learning.open(courseId, section);
+
+        // The score stops at -100; at 0 or less sections, practice, completion and new assessments are refused.
+        // Exactly 0 locks; 1 point is enough to study.
+        store.score.apply(s.id, "adjust", -store.score.current(s.id), null, null, "test");
+        assertEquals(0, store.score.current(s.id));
+        assertTrue(store.score.isBlocked(s.id));
+        assertTrue(failure(() -> store.learning.open(courseId, section)).contains("0 or less"));
+        store.score.apply(s.id, "adjust", 1, null, null, "test");
+        assertFalse(store.score.isBlocked(s.id));
+        store.learning.open(courseId, section);
+        store.score.apply(s.id, "adjust", -5000, null, null, "test");
+        assertEquals(-100, store.score.current(s.id));
+        assertTrue(store.score.isBlocked(s.id));
+        assertTrue(failure(() -> store.learning.open(courseId, section)).contains("0 or less"));
+        assertTrue(failure(() -> store.learning.complete(courseId, section)).contains("0 or less"));
+        assertTrue(failure(() -> store.learning.practiceCheck(courseId, question, new JSONObject())).contains("0 or less"));
+        assertTrue(failure(() -> store.exams.start(courseId, expected.getString("assessmentId"))).contains(store.deviceId));
+
+        // Rejected codes change nothing.
+        assertTrue(failure(() -> store.score.redeem(codes.getString("otherDevice"))).contains("another device"));
+        assertTrue(failure(() -> store.score.redeem(codes.getString("otherStudent"))).contains("someone-else"));
+        assertTrue(failure(() -> store.score.redeem(codes.getString("untrusted"))).contains("trusted license generator"));
+        assertTrue(failure(() -> store.score.redeem(codes.getString("expiredCert"))).contains("expired"));
+        assertTrue(failure(() -> store.score.redeem(codes.getString("tooManyPoints"))).contains("damaged"));
+        assertTrue(failure(() -> store.score.redeem(codes.getString("tampered"))).contains("signature is invalid"));
+        assertTrue(failure(() -> store.score.redeem("SLSPS1.garbage")).contains("not a learning score code"));
+        assertTrue(failure(() -> store.score.redeem("SLSPS2.1234")).contains("damaged"));
+        String bad = codes.getString("anyStudent");
+        assertTrue(failure(() -> store.score.redeem(bad.substring(0, bad.length() - 15))).contains("damaged"));
+        assertTrue(failure(() -> store.score.redeem(lic.getJSONObject("qrOnly").getString("token"))).contains("not a learning score code"));
+        assertTrue(failure(() -> store.score.redeem("  ")).contains("Enter or scan"));
+        assertEquals(-100, store.score.current(s.id));
+        assertEquals(0, store.db.count("SELECT COUNT(*) FROM score_codes"));
+
+        // A valid code (with whitespace from copying) adds its points once and unlocks studying.
+        String good = codes.getString("anyStudent");
+        assertEquals(150, store.score.redeem(good.substring(0, 40) + "\n " + good.substring(40)));
+        assertEquals(50, store.score.current(s.id));
+        assertFalse(store.score.isBlocked(s.id));
+        store.learning.open(courseId, section);
+        assertTrue(failure(() -> store.score.redeem(codes.getString("anyStudent"))).contains("already used"));
+        assertEquals(20, store.score.redeem(codes.getString("forStudent1")));
+        assertEquals(70, store.score.current(s.id));
+        // The first form (SLSPS1) and codes carrying the certificate as JSON are still accepted.
+        assertEquals(150, store.score.redeem(codes.getString("legacySlsps1")));
+        assertEquals(150, store.score.redeem(codes.getString("jsonCertForm")));
+        assertEquals(370, store.score.current(s.id));
+        ContentValues last = store.score.events(s.id, 1).get(0);
+        assertEquals("adjust", last.getAsString("kind"));
+        assertEquals(4, store.db.count("SELECT COUNT(*) FROM score_codes WHERE student_id = ?", s.id));
+        // The redeemed points are a score event, so they reach the administrator in the next sync file.
+        assertTrue(store.db.count("SELECT COUNT(*) FROM sync_outbox WHERE entity = ? AND payload LIKE '%Score code%'", SyncOutbox.SCORE) >= 2);
+    }
+
+    @Test
+    public void crackedDeviceIsResetLockedReportedAndUnlocked() throws Exception {
+        final JSONObject codes = json("score-codes.json");
+        final Student s = store.accounts.register("student1", "Alex Student", "Learn12345");
+        importFile("course.pau");
+        final String courseId = expected.getString("courseId");
+        store.library.trustPackagePublisher(courseId);
+        store.licenses.activate(lic.getJSONObject("qrOnly").getString("token"), null);
+        assertEquals(1, store.db.count("SELECT COUNT(*) FROM license_proof WHERE course_id = ?", courseId));
+        final String section = Learning.flatSections(store.library.load(courseId)).get(0).section.getString("id");
+        store.learning.complete(courseId, section);
+
+        // A genuine device: nothing found, the HW- ID is shown, an unlock code is not needed.
+        assertFalse(store.integrity.check().cracked);
+        assertEquals(store.deviceId, store.displayDeviceId());
+        assertTrue(store.displayDeviceId().startsWith("HW-"));
+        assertTrue(failure(() -> store.score.redeem(codes.getString("unlock"))).contains("not locked"));
+
+        // A cracked build opens the course without a license: activity without a signed license on record.
+        final long progressBefore = store.db.count("SELECT COUNT(*) FROM section_progress");
+        final int scoreBefore = store.score.current(s.id);
+        assertTrue(progressBefore > 0);
+        store.db.exec("DELETE FROM license_proof");
+        Integrity.State st = store.integrity.check();
+        assertTrue(st.cracked);
+        assertTrue(st.reasons.get(0).contains("without an activated license"));
+        // Every student's study history is reset; accounts and courses stay.
+        assertEquals(0, store.db.count("SELECT COUNT(*) FROM section_progress"));
+        assertEquals(0, store.db.count("SELECT COUNT(*) FROM score_events"));
+        assertEquals(1, store.db.count("SELECT COUNT(*) FROM students"));
+        assertEquals(Integrity.crackedId(store.deviceId), store.displayDeviceId());
+        assertTrue(store.displayDeviceId().startsWith("HX-"));
+        assertTrue(store.displayDeviceId().endsWith(store.deviceId.substring(3)));
+
+        // Learning, activation and purchase requests are locked; the request carries only the HX- ID.
+        assertTrue(store.score.isBlocked(s.id));
+        assertTrue(failure(() -> store.library.load(courseId)).contains("locked"));
+        assertTrue(failure(() -> store.learning.open(courseId, section)).contains("locked"));
+        assertTrue(failure(() -> store.licenses.activate(lic.getJSONObject("qrOnly").getString("token"), null)).contains("locked"));
+        assertEquals(store.displayDeviceId(), store.licenses.purchaseRequest(courseId, null));
+
+        // The results file tells the teacher, even with no results.
+        JSONObject file = store.exams.exportResults();
+        JSONObject device = file.getJSONObject("device");
+        assertTrue(device.getBoolean("cracked"));
+        assertEquals(store.displayDeviceId(), device.getString("machineId"));
+        assertEquals("student1", device.getJSONArray("students").getString(0));
+        assertEquals(0, file.getJSONArray("results").length());
+
+        // Restoring the database setting does not clear the lock (the file beside it remembers).
+        store.db.exec("DELETE FROM settings WHERE key = 'deviceIntegrity'");
+        assertTrue(store.integrity.cracked());
+
+        // Score codes do not help; an unlock code for another device neither.
+        assertTrue(failure(() -> store.score.redeem(codes.getString("anyStudent"))).contains("unlock code"));
+        assertTrue(failure(() -> store.score.redeem(codes.getString("unlockOtherDevice"))).contains("another device"));
+        // The unlock code from the generator lifts the lock once, restores the study history and adds its 300 points.
+        assertTrue(store.integrity.hasBackup());
+        assertEquals(300, store.score.redeem(codes.getString("unlock")));
+        assertFalse(store.integrity.cracked());
+        assertFalse(store.integrity.hasBackup());
+        assertEquals(progressBefore, store.db.count("SELECT COUNT(*) FROM section_progress"));
+        assertEquals(scoreBefore + 300, store.score.current(s.id));
+        assertEquals(store.deviceId, store.displayDeviceId());
+        assertFalse(store.score.isBlocked(s.id));
+        store.library.load(courseId);
+        store.learning.open(courseId, section);
+        assertTrue(failure(() -> store.score.redeem(codes.getString("unlock"))).contains("not locked"));
+        // The restored history is not judged a second time.
+        assertFalse(store.integrity.check().cracked);
     }
 
     @Test

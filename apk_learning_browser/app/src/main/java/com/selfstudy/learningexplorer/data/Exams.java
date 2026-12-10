@@ -132,6 +132,7 @@ public final class Exams {
         JSONObject a = assessment(doc, assessmentId);
         String open = store.db.scalar("SELECT id FROM exam_attempts WHERE student_id = ? AND assessment_id = ? AND status = 'in_progress'", me.id, assessmentId);
         if (open != null) return view(open);
+        store.score.requireCanStudy(me.id);
         List<String> ids = new ArrayList<>();
         JSONArray qids = a.optJSONArray("questionIds");
         for (int i = 0; qids != null && i < qids.length(); i++) if (Learning.findQuestion(doc, qids.optString(i)) != null) ids.add(qids.optString(i));
@@ -329,7 +330,7 @@ public final class Exams {
         return out;
     }
 
-    /** A result record in the slsp-results format the Problem Editor imports. */
+    /** A result record in the slsp-results format the Teacher app imports. */
     JSONObject record(Student me, Result r) {
         try {
             return new JSONObject().put("studentId", store.deviceId + ":" + me.username).put("studentName", me.displayName).put("courseId", r.courseId)
@@ -341,14 +342,128 @@ public final class Exams {
         }
     }
 
+    /** Adds question titles and correct answers so the Teacher app can name each question. */
+    static void addQuestionInfo(JSONObject rec, JSONObject doc, JSONObject fractions) {
+        if (doc == null || fractions == null) return;
+        try {
+            JSONObject titles = new JSONObject();
+            JSONObject answers = new JSONObject();
+            java.util.Iterator<String> it = fractions.keys();
+            while (it.hasNext()) {
+                String id = it.next();
+                JSONObject q = Learning.findQuestion(doc, id);
+                if (q == null) continue;
+                titles.put(id, questionLabel(q));
+                String a = correctAnswerText(q);
+                if (a.length() > 0) answers.put(id, a);
+            }
+            rec.put("questionTitles", titles).put("questionAnswers", answers);
+        } catch (Exception ignored) {
+            // the record stays valid without the names
+        }
+    }
+
+    private static String clip(String s, int n) {
+        String t = (s == null ? "" : s).replaceAll("<[^>]*>", " ").replaceAll("\\s+", " ").trim();
+        return t.length() > n ? t.substring(0, n - 1) + "…" : t;
+    }
+
+    static String questionLabel(JSONObject q) {
+        String t = clip(q.optString("title"), 160);
+        if (t.length() == 0) t = clip(q.optString("description"), 160);
+        return t.length() > 0 ? t : q.optString("type").replace('_', ' ');
+    }
+
+    private static String options(JSONArray opts, List<String> ids) {
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; opts != null && i < opts.length(); i++) {
+            JSONObject o = opts.optJSONObject(i);
+            if (o == null || !ids.contains(o.optString("id"))) continue;
+            if (sb.length() > 0) sb.append("; ");
+            sb.append((char) ('A' + i)).append(". ").append(clip(o.optString("text"), 80));
+        }
+        return sb.toString();
+    }
+
+    private static List<String> strings(JSONArray a) {
+        List<String> out = new ArrayList<>();
+        for (int i = 0; a != null && i < a.length(); i++) out.add(a.optString(i));
+        return out;
+    }
+
+    private static String join(List<String> parts, String sep) {
+        StringBuilder sb = new StringBuilder();
+        for (String p : parts) { if (sb.length() > 0) sb.append(sep); sb.append(p); }
+        return sb.toString();
+    }
+
+    /** The correct answer as plain text (same wording as the Windows Learning Explorer). */
+    static String correctAnswerText(JSONObject q) {
+        JSONObject s = q.optJSONObject("spec");
+        if (s == null) return "";
+        String type = s.optString("type");
+        List<String> parts = new ArrayList<>();
+        String out = "";
+        if ("single_choice".equals(type)) {
+            List<String> ids = new ArrayList<>();
+            if (!s.isNull("correctOptionId")) ids.add(s.optString("correctOptionId"));
+            out = options(s.optJSONArray("options"), ids);
+        } else if ("multiple_choice".equals(type)) {
+            out = options(s.optJSONArray("options"), strings(s.optJSONArray("correctOptionIds")));
+        } else if ("fill_blank".equals(type)) {
+            JSONArray b = s.optJSONArray("blanks");
+            for (int i = 0; b != null && i < b.length(); i++) {
+                JSONObject bl = b.optJSONObject(i);
+                if (bl == null) continue;
+                parts.add((b.length() > 1 ? "(" + (i + 1) + ") " : "") + join(strings(bl.optJSONArray("acceptedAnswers")), " / "));
+            }
+            out = join(parts, "; ");
+        } else if ("matching".equals(type)) {
+            JSONArray p = s.optJSONArray("pairs");
+            for (int i = 0; p != null && i < p.length(); i++) {
+                JSONObject pr = p.optJSONObject(i);
+                if (pr != null) parts.add(clip(pr.optString("left"), 40) + " → " + clip(pr.optString("right"), 40));
+            }
+            out = join(parts, "; ");
+        } else if ("figure_selection".equals(type)) {
+            JSONArray r = s.optJSONArray("regions");
+            for (int i = 0; r != null && i < r.length(); i++) {
+                JSONObject rg = r.optJSONObject(i);
+                if (rg != null && rg.optBoolean("correct")) parts.add(rg.optString("label"));
+            }
+            out = join(parts, "; ");
+        } else if ("audio_listening".equals(type)) {
+            out = "text".equals(s.optString("answerMode"))
+                ? join(strings(s.optJSONArray("acceptedAnswers")), " / ")
+                : options(s.optJSONArray("options"), strings(s.optJSONArray("correctOptionIds")));
+        } else if ("jigsaw".equals(type)) {
+            out = "Complete the " + s.optInt("rows") + "×" + s.optInt("cols") + " picture";
+        }
+        return clip(out, 300);
+    }
+
     /** Result file for the teacher (oldest first). */
     public JSONObject exportResults() throws Exception {
         Student me = store.requireStudent();
+        // The teacher learns about a modified Learning Explorer from this file (data.Integrity).
+        Integrity.State device = store.integrity.check();
         List<Result> h = history();
-        if (h.isEmpty()) throw new UserException("There are no examination results to export yet.");
+        if (h.isEmpty() && !device.cracked) throw new UserException("There are no examination results to export yet.");
         JSONArray results = new JSONArray();
-        for (int i = h.size() - 1; i >= 0; i--) results.put(record(me, h.get(i)));
+        java.util.Map<String, JSONObject> docs = new java.util.HashMap<>();
+        for (int i = h.size() - 1; i >= 0; i--) {
+            Result r = h.get(i);
+            JSONObject rec = record(me, r);
+            if (!docs.containsKey(r.courseId)) {
+                JSONObject doc = null;
+                try { doc = store.library.load(r.courseId); } catch (Exception e) { /* removed or locked: the teacher sees the question ID */ }
+                docs.put(r.courseId, doc);
+            }
+            addQuestionInfo(rec, docs.get(r.courseId), r.questionFractions);
+            results.put(rec);
+        }
         store.audit("export", "results", null, h.size() + " results");
-        return new JSONObject().put("format", "slsp-results").put("formatVersion", 1).put("exportedAt", LicenseToken.isoNow()).put("results", results);
+        return new JSONObject().put("format", "slsp-results").put("formatVersion", 1).put("exportedAt", LicenseToken.isoNow())
+            .put("device", store.integrity.deviceReport(device)).put("results", results);
     }
 }

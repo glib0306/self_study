@@ -255,5 +255,14 @@ CREATE INDEX idx_audit_at ON audit_log(at);
     sql: `
 ALTER TABLE licenses ADD COLUMN device_key TEXT;
 `
+  },
+  {
+    // Sign-in lockout kept in the database, so restarting the editor does not reset it.
+    version: 3,
+    sql: `
+ALTER TABLE users ADD COLUMN failed_attempts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN lockouts INTEGER NOT NULL DEFAULT 0;
+ALTER TABLE users ADD COLUMN locked_until TEXT;
+`
   }
 ];

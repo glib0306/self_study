@@ -16,9 +16,11 @@
     "start": "node ../node_modules/electron/cli.js .",
     "typecheck": "node ../node_modules/typescript/bin/tsc -p tsconfig.json --noEmit && node ../node_modules/typescript/bin/tsc -p tsconfig.electron.json --noEmit",
     "test": "node ../node_modules/mocha/bin/mocha",
-    "dist": "npm run build && node ../node_modules/electron-builder/out/cli/cli.js --win --x64 && node ../scripts/collect-installer.js"
+    "dist": "npm run build && node ../node_modules/electron-builder/out/cli/cli.js --win --x64 && node ../scripts/collect-installer.js",
+    "pack": "npm run build && node ../node_modules/electron-builder/out/cli/cli.js --win --x64 --dir && node ../scripts/collect-unpacked.js"
   },
   "dependencies": {
+    "jsqr": "1.4.0",
     "qrcode": "1.5.3",
     "sql.js": "1.8.0",
     "xlsx": "0.18.5",

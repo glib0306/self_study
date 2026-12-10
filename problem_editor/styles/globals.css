@@ -279,6 +279,16 @@ body.theme-dark .tb-btn { color: var(--text); }
 .ProseMirror h3 { font-size: 19px; margin: 0.4em 0; }
 .ProseMirror p { margin: 0.45em 0; }
 .ProseMirror blockquote { border-left: 4px solid var(--blue-500); margin: 0.6em 0; padding: 4px 14px; background: var(--blue-50); border-radius: 0 8px 8px 0; }
+/* Quote boxes: colour (data-tone) and shape (data-shape), the same in the Problem Editor and both Learning Explorers. */
+.ProseMirror blockquote[data-tone="blue"] { border-color: rgb(59,130,246); background: rgba(59,130,246,0.09); }
+.ProseMirror blockquote[data-tone="green"] { border-color: rgb(22,163,74); background: rgba(22,163,74,0.09); }
+.ProseMirror blockquote[data-tone="amber"] { border-color: rgb(217,119,6); background: rgba(217,119,6,0.09); }
+.ProseMirror blockquote[data-tone="red"] { border-color: rgb(220,38,38); background: rgba(220,38,38,0.09); }
+.ProseMirror blockquote[data-tone="purple"] { border-color: rgb(147,51,234); background: rgba(147,51,234,0.09); }
+.ProseMirror blockquote[data-tone="gray"] { border-color: rgb(100,116,139); background: rgba(100,116,139,0.09); }
+.ProseMirror blockquote[data-shape="box"] { border-width: 1.5px; border-style: solid; border-radius: 8px; padding: 8px 14px; }
+.ProseMirror blockquote[data-shape="rounded"] { border-width: 0; border-radius: 16px; padding: 12px 18px; }
+.ProseMirror blockquote[data-shape="outline"] { border-width: 1.5px; border-style: dashed; border-radius: 8px; padding: 8px 14px; background: transparent; }
 .ProseMirror img { max-width: 100%; border-radius: 10px; display: block; margin: 10px 0; }
 .ProseMirror img.ProseMirror-selectednode { outline: 3px solid var(--blue-500); }
 .ProseMirror table { border-collapse: collapse; width: 100%; margin: 12px 0; table-layout: fixed; overflow: hidden; border-radius: 8px; }
@@ -391,3 +401,74 @@ body.theme-dark .tb-btn { color: var(--text); }
   body { overflow: visible; background: #fff; }
   .page { overflow: visible; }
 }
+
+/* ---------------- Equation editor ---------------- */
+.eq { display: flex; flex-direction: column; gap: 12px; }
+.eq-ribbon { border: 1px solid var(--border); border-radius: 12px; background: var(--card); overflow: hidden; }
+.eq-tabs { display: flex; flex-wrap: wrap; gap: 2px; padding: 6px 6px 0; background: var(--slate-100); border-bottom: 1px solid var(--border); }
+.eq-tab { border: none; background: transparent; padding: 7px 12px 8px; font: 600 13px var(--font); color: var(--slate-600); border-radius: 8px 8px 0 0; cursor: pointer; white-space: nowrap; }
+.eq-tab:hover { color: var(--blue-600); }
+.eq-tab.active { background: var(--card); color: var(--blue-600); box-shadow: 0 -2px 0 var(--blue-500) inset; }
+.eq-palette { display: grid; grid-template-columns: repeat(auto-fill, minmax(42px, 1fr)); gap: 4px; padding: 10px; max-height: 196px; overflow-y: auto; }
+.eq-palette.wide { grid-template-columns: repeat(auto-fill, minmax(76px, 1fr)); }
+.eq-key { display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 4px 6px; border: 1px solid transparent; border-radius: 8px; background: transparent; color: var(--text); cursor: pointer; font-size: 15px; overflow: hidden; transition: background 0.12s, border-color 0.12s, transform 0.12s; }
+.eq-palette.wide .eq-key { min-height: 52px; font-size: 13px; }
+.eq-key:hover { background: var(--blue-50); border-color: var(--blue-100); transform: translateY(-1px); }
+.eq-key:active { transform: translateY(0); }
+.eq-key.small { min-height: 30px; min-width: 34px; font-size: 12px; padding: 2px 6px; }
+.eq-key .katex { pointer-events: none; }
+.eq-recent { display: flex; align-items: center; gap: 4px; padding: 6px 10px; border-top: 1px dashed var(--border); overflow-x: auto; }
+.eq-recent-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); margin-right: 6px; white-space: nowrap; }
+.eq-gallery { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 8px; padding: 10px; max-height: 236px; overflow-y: auto; }
+.eq-card { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 10px 8px 8px; border: 1px solid var(--border); border-radius: 10px; background: var(--card); color: var(--text); cursor: pointer; text-align: center; transition: border-color 0.12s, box-shadow 0.12s; }
+.eq-card:hover { border-color: var(--blue-500); box-shadow: 0 4px 14px rgba(37, 99, 235, 0.12); }
+.eq-card-math { font-size: 14px; max-width: 100%; overflow: hidden; }
+.eq-card-name { font-size: 11.5px; color: var(--muted); font-weight: 600; }
+.eq-stage { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.eq-stage-bar, .eq-source-bar { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--border); background: var(--slate-100); }
+.eq-seg { display: inline-flex; padding: 2px; border-radius: 8px; background: var(--slate-200); }
+.eq-seg button { border: none; background: transparent; padding: 5px 12px; border-radius: 6px; font: 600 12.5px var(--font); color: var(--slate-600); cursor: pointer; }
+.eq-seg button.active { background: var(--card); color: var(--blue-600); box-shadow: 0 1px 3px rgba(15, 23, 42, 0.15); }
+.eq-seg button:disabled { cursor: not-allowed; opacity: 0.6; }
+.eq-zoom { font-size: 12px; color: var(--muted); min-width: 40px; text-align: center; }
+.eq-preview { min-height: 120px; padding: 18px; display: flex; align-items: center; justify-content: center; overflow-x: auto; color: var(--text); background: linear-gradient(var(--blue-50), var(--card)); }
+.eq-preview > div { max-width: 100%; }
+.eq-preview .katex-display { margin: 0; }
+.eq-preview.empty { color: var(--muted); font-style: italic; }
+.eq-preview.has-error { opacity: 0.45; }
+.eq-error { padding: 8px 12px; font-size: 12.5px; color: var(--red-600); background: var(--red-100); border-top: 1px solid var(--border); font-family: var(--mono); }
+.eq-source { border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+.eq-source-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted); padding-left: 4px; }
+.eq-copied { font-size: 12px; color: var(--green-600); font-weight: 600; }
+.eq-textarea { display: block; width: 100%; border: none; outline: none; resize: vertical; padding: 10px 12px; font: 14px/1.5 var(--mono); color: var(--text); background: var(--card); min-height: 68px; }
+.eq-hints { display: flex; flex-wrap: wrap; gap: 4px 14px; padding: 6px 12px 8px; font-size: 11.5px; color: var(--muted); border-top: 1px solid var(--border); }
+.eq-hints kbd { font: 600 10.5px var(--mono); padding: 1px 5px; border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; background: var(--card); color: var(--text); }
+.qr-zoomable { cursor: zoom-in; image-rendering: pixelated; }
+.qr-full { flex-direction: column; gap: 12px; background: rgba(15, 23, 42, 0.85); cursor: zoom-out; z-index: 200; }
+.qr-full img { width: min(86vh, 86vw); height: min(86vh, 86vw); background: #fff; border-radius: 10px; image-rendering: pixelated; }
+.qr-full-hint { color: #fff; font-size: 14px; }
+.qr-box img.qr-zoomable { width: 248px; height: 248px; }
+
+/* Quote box controls in the editor toolbar. */
+.tb-box-wrap { position: relative; display: inline-flex; }
+.tb-box-menu { position: absolute; top: calc(100% + 6px); left: 0; z-index: 30; width: 260px; padding: 12px; background: var(--card); border: 1px solid var(--border); border-radius: 12px; box-shadow: 0 12px 32px rgba(15, 23, 42, 0.18); }
+.tb-box-title { font-size: 12px; font-weight: 700; color: var(--text-secondary, #64748b); margin: 2px 0 8px; }
+.tb-box-row { display: flex; gap: 8px; margin-bottom: 12px; }
+.tb-swatch { width: 24px; height: 24px; border-radius: 50%; border: 2px solid transparent; cursor: pointer; padding: 0; box-shadow: 0 0 0 1px rgba(15, 23, 42, 0.15); }
+.tb-swatch.active { border-color: #fff; box-shadow: 0 0 0 2px var(--text, #0f172a); }
+.tb-box-shapes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.tb-shape { display: flex; flex-direction: column; align-items: flex-start; gap: 5px; padding: 7px; font-size: 12px; background: transparent; border: 1px solid var(--border); border-radius: 8px; cursor: pointer; color: inherit; }
+.tb-shape.active { border-color: var(--blue-500); background: var(--blue-50); }
+.tb-shape-preview { display: block; width: 100%; height: 20px; border-left: 4px solid; border-radius: 0 5px 5px 0; }
+.tb-shape-preview[data-tone="blue"] { border-color: rgb(59,130,246); background: rgba(59,130,246,0.12); }
+.tb-shape-preview[data-tone="green"] { border-color: rgb(22,163,74); background: rgba(22,163,74,0.12); }
+.tb-shape-preview[data-tone="amber"] { border-color: rgb(217,119,6); background: rgba(217,119,6,0.12); }
+.tb-shape-preview[data-tone="red"] { border-color: rgb(220,38,38); background: rgba(220,38,38,0.12); }
+.tb-shape-preview[data-tone="purple"] { border-color: rgb(147,51,234); background: rgba(147,51,234,0.12); }
+.tb-shape-preview[data-tone="gray"] { border-color: rgb(100,116,139); background: rgba(100,116,139,0.12); }
+.tb-shape-preview[data-shape="box"] { border-width: 1.5px; border-style: solid; border-radius: 5px; }
+.tb-shape-preview[data-shape="rounded"] { border-width: 0; border-radius: 10px; }
+.tb-shape-preview[data-shape="outline"] { border-width: 1.5px; border-style: dashed; border-radius: 5px; background: transparent; }
+.tb-box-remove { margin-top: 12px; width: 100%; justify-content: center; }
+/* A formula inside a box takes the box colour instead of its own blue panel. */
+.ProseMirror blockquote .math-block { background: transparent; margin: 4px 0; }

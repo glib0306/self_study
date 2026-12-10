@@ -44,9 +44,10 @@ import { statusBlocks } from '../../shared/syncfile';
 import { nowIso, UserError } from '../util/common';
 import { activity, audit, Ctx } from './context';
 import { LibraryService } from './library';
-import { buildPurchaseRequest, DeviceKeys, deviceKeyFingerprint, generateDeviceKeys, parseAnyLicenseToken, parseDeviceKeys, serializeDeviceKeys, unwrapLicenseKey } from './pauCrypto';
+import { buildPurchaseRequest, DeviceKeys, deviceKeyFingerprint, expandLicenseToken, generateDeviceKeys, licenseQrSegments, parseAnyLicenseToken, parseDeviceKeys, serializeDeviceKeys, unwrapLicenseKey } from './pauCrypto';
 import { SettingsService } from './settings';
 import { recordChange, recordLicenseDeactivated } from './syncOutbox';
+import { IntegrityService } from './integrity';
 
 export { PURCHASE_REQUEST_PREFIX } from '../../shared/license';
 /** Tolerated backwards clock movement before licenses with an expiry are blocked. */
@@ -99,10 +100,30 @@ export function serverBlock(s: ServerStatusRow | undefined, courseId: string, fi
 /** Decoder for QR images (Electron nativeImage + jsQR in the app; replaceable in tests). */
 export type QrImageDecoder = (file: string) => string | null;
 
+const TAMPERED_REASON = 'The stored license record does not match its signed token.';
+
 export class LicenseService {
   private deviceKeyCache: DeviceKeys | null = null;
 
+  private integrity: IntegrityService | null = null;
+
   constructor(private ctx: Ctx, private library: LibraryService, private settings: SettingsService, private decodeQrImage: QrImageDecoder) {}
+
+  setIntegrity(integrity: IntegrityService): void {
+    this.integrity = integrity;
+  }
+
+  private requireNotLocked(): void {
+    if (this.integrity && this.integrity.cracked)
+      throw new UserError('This device is locked because Learning Explorer was modified. Give the device ID ' + this.integrity.displayMachineId() + ' to your teacher to receive an unlock code.');
+  }
+
+  /** Titles of courses whose stored license no longer matches its signed token (the database was edited). */
+  tamperedCourses(): string[] {
+    return this.rows()
+      .filter((r) => this.evaluate(r).reason === TAMPERED_REASON)
+      .map((r) => (this.library.findPackage(r.courseId) || { courseTitle: r.courseId }).courseTitle);
+  }
 
   /* ---------------- device keys ---------------- */
 
@@ -185,7 +206,8 @@ export class LicenseService {
   private problem(payload: LicensePayload, header: PauHeader | null, fingerprint: string, publisherFp: string | null): { state: LicenseState; reason: string } | null {
     if (!header) return { state: 'invalid', reason: 'The course package is not installed.' };
     if (payload.c !== header.course.id) return { state: 'invalid', reason: 'The license is for a different course.' };
-    if (publisherFp && fingerprint !== publisherFp) return { state: 'invalid', reason: 'The license was issued by a different publisher than the course package.' };
+    // Licenses come from the package publisher or from a generator whose course list (.pcs) names this package.
+    if (publisherFp && fingerprint !== publisherFp && !this.library.catalogIssuedBy(header.packageId, fingerprint)) return { state: 'invalid', reason: 'The license was issued by a different publisher than the course package.' };
     if (payload.p !== header.packageId || payload.k !== header.encryption.keyId)
       return { state: 'invalid', reason: 'The license is for another version of this course. Import the matching package or request a new license.' };
     if (payload.t !== 'm' && payload.t !== 'f') return { state: 'invalid', reason: 'Unknown license type.' };
@@ -220,7 +242,7 @@ export class LicenseService {
     // The stored columns must match the signed token (no tampering with the database).
     const p = parsed.payload;
     if (p.lid !== row.id || p.c !== row.courseId || p.p !== row.packageId || p.k !== row.keyId || (p.b || null) !== (row.bindId || null) || (p.e || null) !== (row.expiresAt || null))
-      return { state: 'invalid', reason: 'The stored license record does not match its signed token.' };
+      return { state: 'invalid', reason: TAMPERED_REASON };
     const blocked = serverBlock(this.serverStatus(row.id), row.courseId, parsed.fingerprint);
     if (blocked) return blocked;
     const issue = this.problem(p, header, parsed.fingerprint, pkg ? pkg.publisherFp : null);
@@ -324,7 +346,9 @@ export class LicenseService {
   async activate(token: unknown, licenseNumber?: unknown): Promise<LicenseInfo> {
     if (typeof token !== 'string' || token.length > 8000) throw new UserError('This is not a course license QR code.');
     if (!this.ctx.secrets.available()) throw new UserError('Secure storage is not available on this computer; the license cannot be stored safely.');
-    const text = token.trim();
+    // A compact SLSP3 QR is stored in its classic SLSP1/SLSP2 form (the signed text).
+    const text = expandLicenseToken(token.trim());
+    this.requireNotLocked();
     const { payload, fingerprint } = this.publisherKeyFor(text);
     const needsNumber = licenseNeedsNumber(payload);
     let normalized = '';
@@ -381,6 +405,7 @@ export class LicenseService {
           key: this.ctx.secrets.protect(key)
         }
       );
+      if (this.integrity) this.integrity.recordProof(payload.c, payload.lid, text, fingerprint);
       // Usage report for the generator: never the license number, token or key.
       recordChange(
         this.ctx,
@@ -414,17 +439,6 @@ export class LicenseService {
     return text;
   }
 
-  /** Reads a license from a text file (the QR text saved by the administrator). */
-  async readLicenseFile(): Promise<string | null> {
-    const files = await this.ctx.dialogs.openFiles({ title: 'Open license file', filters: [{ name: 'License text', extensions: ['txt', 'slsp', 'lic'] }], multiple: false });
-    if (!files.length) return null;
-    if (fs.statSync(files[0]).size > 64 * 1024) throw new UserError('The file is too large.');
-    // SLSP2 (QR License Generator, five parts) is tried first so its longer token is not cut to an SLSP1-like prefix.
-    const m = /SLSP2(?:\.[A-Za-z0-9_-]+){4}|SLSP1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/.exec(fs.readFileSync(files[0], 'utf8'));
-    if (!m) throw new UserError('The file does not contain a course license.');
-    return m[0];
-  }
-
   /** Deactivates a license on this device (the stored key is deleted). */
   remove(licenseId: string): void {
     const row = this.ctx.db.get<LicenseRow>(SELECT + ' WHERE id = :id', { id: licenseId });
@@ -445,11 +459,18 @@ export class LicenseService {
    */
   async purchaseRequest(courseId: string, rebindLicenseId?: string | null): Promise<PurchaseRequest> {
     const pkg = this.library.packageFor(courseId);
+    if (this.integrity && this.integrity.cracked) {
+      // A cracked device shows only its HX- ID: the generator recognizes it and issues nothing but an unlock code.
+      const hx = this.integrity.displayMachineId();
+      const qr = await QRCode.toDataURL(hx, { errorCorrectionLevel: 'M', margin: 1, width: 320 });
+      return { text: hx, qrDataUrl: qr, machineId: hx, courseId: pkg.courseId, courseTitle: pkg.courseTitle, packageId: pkg.id };
+    }
     const text = buildPurchaseRequest(
       { courseId: pkg.courseId, packageId: pkg.id, machineId: this.ctx.machineId, courseTitle: pkg.courseTitle, rebindLicenseId: rebindLicenseId || null, at: nowIso() },
       this.deviceKeys()
     );
-    const qrDataUrl = await QRCode.toDataURL(text, { errorCorrectionLevel: 'M', margin: 1, width: 320 });
+    // The QR code shown to the student holds only the device ID: the administrator issues the license from it.
+    const qrDataUrl = await QRCode.toDataURL(this.ctx.machineId, { errorCorrectionLevel: 'M', margin: 1, width: 320 });
     audit(this.ctx, rebindLicenseId ? 'rebind_request' : 'purchase_request', 'license', rebindLicenseId || null, pkg.courseTitle);
     return { text, qrDataUrl, machineId: this.ctx.machineId, courseId: pkg.courseId, courseTitle: pkg.courseTitle, packageId: pkg.id };
   }
@@ -482,6 +503,6 @@ export class LicenseService {
   async tokenQr(licenseId: string): Promise<string> {
     const row = this.ctx.db.get<LicenseRow>(SELECT + ' WHERE id = :id', { id: licenseId });
     if (!row) throw new UserError('License not found.');
-    return QRCode.toDataURL(row.token, { errorCorrectionLevel: 'L', margin: 2, scale: 4 });
+    return QRCode.toDataURL(licenseQrSegments(row.token) as any, { errorCorrectionLevel: 'L', margin: 4, scale: 8 }); // eslint-disable-line @typescript-eslint/no-explicit-any
   }
 }

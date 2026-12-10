@@ -40,7 +40,7 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   assessments: 'Assessments',
   media: 'Media and files',
   packages: 'Build and export packages',
-  licenses: 'Licensing (QR) and sales',
+  licenses: 'QR Generator link',
   reports: 'Reports',
   settings: 'System settings',
   users: 'Users and access',
@@ -718,6 +718,8 @@ export interface AppSettings {
   theme: 'light' | 'dark';
   uiScale: number;
   contentLanguage: string;
+  /** Language of the editor's own screens: English or Simplified Chinese. */
+  uiLanguage: 'en' | 'zh-CN';
   storageQuotaGb: number;
   pythonPath: string;
   javaHome: string;
@@ -740,6 +742,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'light',
   uiScale: 100,
   contentLanguage: 'en',
+  uiLanguage: 'en',
   storageQuotaGb: 10,
   pythonPath: '',
   javaHome: '',

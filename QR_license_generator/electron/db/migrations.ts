@@ -274,5 +274,42 @@ ALTER TABLE devices ADD COLUMN enc_key TEXT;
 ALTER TABLE devices ADD COLUMN sign_key TEXT;
 ALTER TABLE devices ADD COLUMN keys_at TEXT;
 `
+  },
+  {
+    /** Learning score codes (shared/license.ts, SLSPS2 or SLSPS1) for students whose learning score fell to 0 or less. */
+    version: 4,
+    sql: `
+CREATE TABLE score_codes (
+  id TEXT PRIMARY KEY,
+  device_id TEXT NOT NULL,
+  username TEXT,
+  points INTEGER NOT NULL,
+  note TEXT NOT NULL DEFAULT '',
+  code TEXT NOT NULL,
+  issued_by TEXT NOT NULL,
+  issued_at TEXT NOT NULL
+);
+CREATE INDEX idx_score_codes_device ON score_codes(device_id, issued_at);
+`
+  },
+  {
+    /** Course price (used for the licenses issued from the Courses page) and score code sales. */
+    version: 5,
+    sql: `
+ALTER TABLE packages ADD COLUMN price REAL;
+ALTER TABLE score_codes ADD COLUMN price REAL;
+ALTER TABLE score_codes ADD COLUMN currency TEXT NOT NULL DEFAULT '';
+`
+  },
+  {
+    /**
+     * Deleted course packages: a package that already has licenses is hidden
+     * (deleted_at) instead of removed, so its licenses and sales stay in
+     * Manage Licenses and Reports. Its stored file and content key are erased.
+     */
+    version: 6,
+    sql: `
+ALTER TABLE packages ADD COLUMN deleted_at TEXT;
+`
   }
 ];

@@ -718,6 +718,8 @@ export interface AppSettings {
   theme: 'light' | 'dark';
   uiScale: number;
   contentLanguage: string;
+  /** Language of the editor's own screens: English or Simplified Chinese. */
+  uiLanguage: 'en' | 'zh-CN';
   storageQuotaGb: number;
   pythonPath: string;
   javaHome: string;
@@ -740,6 +742,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   theme: 'light',
   uiScale: 100,
   contentLanguage: 'en',
+  uiLanguage: 'en',
   storageQuotaGb: 10,
   pythonPath: '',
   javaHome: '',

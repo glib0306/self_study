@@ -8,7 +8,7 @@ import { AdminUser, GeneratorSettings, Permission } from '../../shared/generator
 import { errorMessage, setDateTimeFormat } from './format';
 import { translate } from './i18n';
 
-export type PageId = 'dashboard' | 'generate' | 'licenses' | 'courses' | 'students' | 'reports' | 'settings' | 'about';
+export type PageId = 'courses' | 'licenses' | 'scoreCodes' | 'reports' | 'settings' | 'about';
 
 export interface NavParams {
   packageId?: string | null;

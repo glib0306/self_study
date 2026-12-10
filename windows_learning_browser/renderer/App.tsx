@@ -2,31 +2,29 @@
  * Application shell: sign-in gate, blue sidebar navigation and the pages.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { BarChart3, BookOpen, ClipboardCheck, Download, GraduationCap, Home, Info, LogOut, LucideIcon, MonitorPlay, QrCode, Settings } from 'lucide-react';
+import { BarChart3, BookOpen, ClipboardCheck, GraduationCap, Info, LogOut, LucideIcon, MonitorPlay, QrCode, Settings } from 'lucide-react';
 import { BrowserSettings, StudentAccount } from '../shared/browser';
 import { api } from './lib/api';
 import { AppProvider, applyTheme, PageId, useApp } from './lib/app';
 import { errorMessage, initials } from './lib/format';
 import { LoginView } from './views/LoginView';
-import { HomeView } from './views/HomeView';
 import { CoursesView } from './views/CoursesView';
 import { LearningView } from './views/LearningView';
 import { AssessmentsView } from './views/AssessmentsView';
 import { ResultsView } from './views/ResultsView';
 import { LicenseView } from './views/LicenseView';
-import { DownloadsView } from './views/DownloadsView';
 import { SettingsView } from './views/SettingsView';
 import { AboutView } from './views/AboutView';
+import { ScoreGate } from './components/ScoreLock';
+import { ScoreBadge } from './components/ScoreBadge';
 import { Spinner } from './components/ui';
 
 const NAV: Array<{ id: PageId; label: string; icon: LucideIcon }> = [
-  { id: 'home', label: 'Home', icon: Home },
   { id: 'courses', label: 'My Courses', icon: BookOpen },
   { id: 'learning', label: 'Learning', icon: MonitorPlay },
   { id: 'assessments', label: 'Assessments', icon: ClipboardCheck },
   { id: 'results', label: 'Results & Reports', icon: BarChart3 },
   { id: 'license', label: 'License (QR)', icon: QrCode },
-  { id: 'downloads', label: 'Downloads', icon: Download },
   { id: 'settings', label: 'Settings', icon: Settings },
   { id: 'about', label: 'About', icon: Info }
 ];
@@ -77,6 +75,7 @@ function Sidebar() {
           );
         })}
       </nav>
+      <ScoreBadge />
       <div className="sidebar-user">
         <div className="avatar">{initials(app.student.displayName)}</div>
         <div className="who">
@@ -96,13 +95,19 @@ function Sidebar() {
 function Pages() {
   const app = useApp();
   const views: Record<PageId, React.ReactNode> = {
-    home: <HomeView />,
     courses: <CoursesView />,
-    learning: <LearningView />,
-    assessments: <AssessmentsView />,
+    learning: (
+      <ScoreGate live>
+        <LearningView />
+      </ScoreGate>
+    ),
+    assessments: (
+      <ScoreGate>
+        <AssessmentsView />
+      </ScoreGate>
+    ),
     results: <ResultsView />,
     license: <LicenseView />,
-    downloads: <DownloadsView />,
     settings: <SettingsView />,
     about: <AboutView />
   };
@@ -166,7 +171,7 @@ export default function App() {
     return <LoginView onLogin={onLogin} language={appearance.language} faceEnabled={appearance.faceLoginEnabled} applicationName={appearance.applicationName} />;
   const s = state.settings;
   return (
-    <AppProvider key={state.student.id} student={state.student} initialSettings={s} initialPage={s.startWithHome ? 'home' : 'courses'} initialParams={{}} onLogout={onLogout}>
+    <AppProvider key={state.student.id} student={state.student} initialSettings={s} initialPage="courses" initialParams={{}} onLogout={onLogout}>
       <div className="shell">
         <Sidebar />
         <Pages />

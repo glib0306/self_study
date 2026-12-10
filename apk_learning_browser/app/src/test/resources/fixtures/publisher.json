@@ -1,7 +1,7 @@
 {
- "fingerprint": "2fa0183c2212fe7d5147a946582ff3697582e3e5782f5e8c499dd10293b38e8b",
- "der": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEHVPghC62ywB4cnHwsxfpYcO1B5LVF1f/N1VD+p/n+OXlk2fmTNRDN6/fpkUSG7vzM9QXg9Q78I8/q0X79nzwrg==",
- "pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEHVPghC62ywB4cnHwsxfpYcO1B5LV\nF1f/N1VD+p/n+OXlk2fmTNRDN6/fpkUSG7vzM9QXg9Q78I8/q0X79nzwrg==\n-----END PUBLIC KEY-----\n",
- "strangerFingerprint": "2f550f124fa06764b115a3d60a8eddf3aad2e3009590bcb98eaf532a0ce109d5",
- "strangerDer": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAELv1jdz7gcaz2LlEQgrDhnkEopDTxl4KsUC4U0Hyjh6b4w6t4PadRgDjMDQrc+7pxstCZ+PSEA1SjdWpc/TB2Qw=="
+ "fingerprint": "6436e4453ce57be5cfdb45c2085784d5f4a7ea4982336322b4b02b7eaa9ce458",
+ "der": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEjcKFApiOGGP5tSlgV2OhJzTOgDYtOv1+kfqStVLVzz7wGyfzl1QMvMOzx/f5tZ8W+miKxq5BSKzqiT9f/dV//A==",
+ "pem": "-----BEGIN PUBLIC KEY-----\nMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEjcKFApiOGGP5tSlgV2OhJzTOgDYt\nOv1+kfqStVLVzz7wGyfzl1QMvMOzx/f5tZ8W+miKxq5BSKzqiT9f/dV//A==\n-----END PUBLIC KEY-----\n",
+ "strangerFingerprint": "3a4e7bd1c966acca21e0da1f9ae4c5a92e48419d69cd2798b7d64605b60578b9",
+ "strangerDer": "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEZT87sAoO837W4wBOq9eQuBHuqEfpY2hig94Fsd/G7QgD7XXSpj7z3LcnzrBkvPszKgwRVFSMiNQFxR6ucySlKw=="
 }

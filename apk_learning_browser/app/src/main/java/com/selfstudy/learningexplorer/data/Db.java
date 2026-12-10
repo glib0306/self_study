@@ -19,7 +19,7 @@ import java.util.UUID;
  */
 public final class Db extends SQLiteOpenHelper {
     private static final String NAME = "learning-explorer.db";
-    private static final int VERSION = 2;
+    private static final int VERSION = 5;
 
     /** Version 1, the first schema. */
     static final String[] SCHEMA = {
@@ -69,6 +69,40 @@ public final class Db extends SQLiteOpenHelper {
         "CREATE INDEX IF NOT EXISTS idx_license_status_course ON license_status(course_id)"
     };
 
+    /**
+     * Version 3: learning score codes (SLSPS2 or SLSPS1) redeemed on this device; each code
+     * works once (see Learning.redeemScoreCode).
+     */
+    static final String[] MIGRATION_3 = {
+        "CREATE TABLE IF NOT EXISTS score_codes (id TEXT PRIMARY KEY, student_id TEXT NOT NULL, points INTEGER NOT NULL, issuer_fp TEXT NOT NULL, issuer_name TEXT NOT NULL,"
+            + " issued_at TEXT NOT NULL, redeemed_at TEXT NOT NULL)"
+    };
+
+    /**
+     * Version 4: course lists (.pcs) of the QR License Number Generator
+     * (core.CourseCatalog). A listed package is trusted, and its licenses from
+     * that generator accepted, when the installed header matches header_sha256.
+     */
+    static final String[] MIGRATION_4 = {
+        "CREATE TABLE IF NOT EXISTS catalog_courses (package_id TEXT PRIMARY KEY, course_id TEXT NOT NULL, title TEXT NOT NULL, code TEXT NOT NULL, version INTEGER NOT NULL,"
+            + " version_label TEXT NOT NULL, file_name TEXT NOT NULL, size INTEGER NOT NULL, header_sha256 TEXT NOT NULL, publisher_fp TEXT NOT NULL, issuer_fp TEXT NOT NULL,"
+            + " issuer_name TEXT NOT NULL, price REAL, currency TEXT NOT NULL, imported_at TEXT NOT NULL)"
+    };
+
+    /**
+     * Version 5: crack detection (data.Integrity). license_proof keeps the
+     * signed token of every license activated here (never deleted);
+     * integrity_baseline lists courses that already had study activity when
+     * the check was added, so they are not judged.
+     */
+    static final String[] MIGRATION_5 = {
+        "CREATE TABLE IF NOT EXISTS license_proof (license_id TEXT PRIMARY KEY, course_id TEXT NOT NULL, token TEXT NOT NULL, root_fp TEXT NOT NULL, recorded_at TEXT NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS idx_license_proof_course ON license_proof(course_id)",
+        "CREATE TABLE IF NOT EXISTS integrity_baseline (course_id TEXT PRIMARY KEY)",
+        "INSERT OR IGNORE INTO license_proof (license_id, course_id, token, root_fp, recorded_at) SELECT id, course_id, token, '', activated_at FROM licenses",
+        "INSERT OR IGNORE INTO integrity_baseline (course_id) SELECT course_id FROM section_progress UNION SELECT course_id FROM practice_attempts UNION SELECT course_id FROM exam_attempts"
+    };
+
     public Db(Context context) {
         super(context, NAME, null, VERSION);
     }
@@ -77,12 +111,18 @@ public final class Db extends SQLiteOpenHelper {
     public void onCreate(SQLiteDatabase db) {
         for (String s : SCHEMA) db.execSQL(s);
         for (String s : MIGRATION_2) db.execSQL(s);
+        for (String s : MIGRATION_3) db.execSQL(s);
+        for (String s : MIGRATION_4) db.execSQL(s);
+        for (String s : MIGRATION_5) db.execSQL(s);
     }
 
     /** Runs inside the upgrade transaction of SQLiteOpenHelper; only adds tables, so existing data is kept. */
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
         if (oldVersion < 2) for (String s : MIGRATION_2) db.execSQL(s);
+        if (oldVersion < 3) for (String s : MIGRATION_3) db.execSQL(s);
+        if (oldVersion < 4) for (String s : MIGRATION_4) db.execSQL(s);
+        if (oldVersion < 5) for (String s : MIGRATION_5) db.execSQL(s);
     }
 
     public static String newId() {

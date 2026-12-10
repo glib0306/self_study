@@ -3,6 +3,7 @@ package com.selfstudy.learningexplorer.ui.pages;
 import android.app.Activity;
 import android.content.ContentValues;
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Color;
 import android.os.Bundle;
 import android.text.TextUtils;
@@ -10,6 +11,7 @@ import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
@@ -27,7 +29,10 @@ import com.selfstudy.learningexplorer.core.LicenseToken;
 import com.selfstudy.learningexplorer.core.UserException;
 import com.selfstudy.learningexplorer.data.Licenses;
 import com.selfstudy.learningexplorer.data.Store;
+import com.selfstudy.learningexplorer.data.Student;
 import com.selfstudy.learningexplorer.ui.MainActivity;
+import com.selfstudy.learningexplorer.ui.Qr;
+import com.selfstudy.learningexplorer.ui.ScanActivity;
 import com.selfstudy.learningexplorer.ui.T;
 import com.selfstudy.learningexplorer.ui.Ui;
 
@@ -229,6 +234,12 @@ public abstract class Page extends Fragment {
         t.setEllipsize(TextUtils.TruncateAt.END);
         t.setPadding(dashboard ? 0 : dp(6), 0, 0, 0);
         bar.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+        com.selfstudy.learningexplorer.data.Student me = store.student();
+        if (me != null) {
+            int score = store.score.current(me.id);
+            View chip = com.selfstudy.learningexplorer.ui.ScoreChip.create(ctx(), me.id, score, store.score.isBlocked(me.id), v -> main().show("results", null));
+            bar.addView(chip, Ui.lpMargins(ctx(), ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, 4, 0, 2, 0));
+        }
         for (Action a : actions) bar.addView(iconButton(a.icon, Color.WHITE, a.description, a.click));
         if (dashboard) bar.addView(iconButton(R.drawable.ic_bell, Color.WHITE, T.t("Notifications"), v -> notifications()));
         else {
@@ -805,5 +816,93 @@ public abstract class Page extends Fragment {
 
     protected static void requireAuthorized(Licenses.Info i) throws UserException {
         if (i == null || !LicenseToken.ACTIVE.equals(i.state)) throw new UserException(i == null ? "No license is activated for this course on this device." : i.reason);
+    }
+
+    /* ---------------- learning lock (score 0 or less) ---------------- */
+
+    private static final int REQ_SCORE_SCAN = 71;
+    private static final int REQ_SCORE_IMAGE = 72;
+    private EditText scoreCodeInput;
+
+    /**
+     * While the signed-in student's learning score is 0 or less, shows the lock
+     * panel (device ID and its QR code for the administrator, then the score
+     * code) in {@code b} and returns true; the page shows nothing else.
+     */
+    protected boolean scoreLock(LinearLayout b) {
+        Student me = store.student();
+        if (me == null || !store.score.isBlocked(me.id)) return false;
+        final boolean cracked = store.integrity.cracked();
+        if (cracked) {
+            banner(b, bannerIcon(R.drawable.ic_lock), T.t("This device is locked"),
+                T.t("Learning Explorer on this device was modified to open courses without a real license. The study history of every student was reset and learning is locked. Your teacher sees this in your results file."), R.drawable.ic_lock);
+            LinearLayout why = card(b, "Why it was locked", R.drawable.ic_alert_triangle);
+            for (String r : store.integrity.state().reasons) why.addView(Ui.text(ctx(), "• " + T.t(r), 13, col(R.color.red), false));
+        } else
+            banner(b, bannerIcon(R.drawable.ic_lock), T.t("Learning is locked"), T.t("Your learning score is {s} points. You need more than 0 points to study.", "s", store.score.current(me.id)), R.drawable.ic_lock);
+        LinearLayout give = card(b, cracked ? "1. Give this device ID to the license administrator" : "1. Give this device ID to your teacher", R.drawable.ic_smartphone);
+        ImageView qr = new ImageView(ctx());
+        qr.setImageBitmap(Qr.encode(store.displayDeviceId(), dp(220), true));
+        give.addView(qr, Ui.lpMargins(ctx(), dp(220), dp(220), 0, 6, 0, 6));
+        ((LinearLayout.LayoutParams) qr.getLayoutParams()).gravity = Gravity.CENTER_HORIZONTAL;
+        TextView id = Ui.text(ctx(), store.displayDeviceId(), 22, col(R.color.primary), true);
+        id.setTypeface(android.graphics.Typeface.MONOSPACE);
+        id.setGravity(Gravity.CENTER);
+        id.setTextIsSelectable(true);
+        give.addView(id);
+        give.addView(Ui.text(ctx(), cracked ? T.t("Show this QR code or send this device ID to the license administrator. Only an unlock code from the QR License Number Generator opens this device again.")
+            : T.t("Show this QR code or send this device ID and your username ({u}) to your teacher or the license administrator. They create a score code that adds points.", "u", me.username), 13, col(R.color.textSecondary), false));
+        LinearLayout enter = card(b, cracked ? "2. Enter the unlock code" : "2. Enter the score code", R.drawable.ic_qr_code);
+        buttonRow(enter, button(null, "Scan with camera", R.drawable.ic_scan, false, v -> startActivityForResult(new Intent(ctx(), ScanActivity.class), REQ_SCORE_SCAN)),
+            button(null, "Open QR image", R.drawable.ic_image, false, v -> {
+                Intent i = new Intent(Intent.ACTION_GET_CONTENT).setType("image/*").addCategory(Intent.CATEGORY_OPENABLE);
+                startActivityForResult(Intent.createChooser(i, T.t("Open QR image")), REQ_SCORE_IMAGE);
+            }));
+        scoreCodeInput = new EditText(ctx());
+        scoreCodeInput.setHint(T.t("...or paste the score code (SLSPS2....)"));
+        scoreCodeInput.setTypeface(android.graphics.Typeface.MONOSPACE);
+        scoreCodeInput.setTextSize(13);
+        scoreCodeInput.setMinLines(3);
+        enter.addView(scoreCodeInput, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        final EditText input = scoreCodeInput;
+        button(enter, cracked ? "Unlock this device" : "Add points and unlock", R.drawable.ic_key_round, true, v -> redeemScoreCode(v, input.getText().toString()));
+        return true;
+    }
+
+    private void redeemScoreCode(View button, String text) {
+        final boolean wasCracked = store.integrity.cracked();
+        asyncBusy(button, () -> store.score.redeem(text), added -> {
+            Student me = store.student();
+            if (wasCracked && !store.integrity.cracked()) Ui.toast(ctx(), T.t("This device is unlocked. Your study history is restored and {n} points were added. Your learning score is now {s}.", "n", added, "s", me == null ? 0 : store.score.current(me.id)));
+            else Ui.toast(ctx(), T.t("{n} points added. Your learning score is now {s}.", "n", added, "s", me == null ? 0 : store.score.current(me.id)));
+            rebuildFromTop();
+        });
+    }
+
+    @Override
+    public void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (resultCode != Activity.RESULT_OK || data == null) return;
+        if (requestCode == REQ_SCORE_SCAN) {
+            String text = data.getStringExtra(ScanActivity.EXTRA_TEXT);
+            if (text != null && scoreCodeInput != null) {
+                scoreCodeInput.setText(text);
+                redeemScoreCode(scoreCodeInput, text);
+            }
+        } else if (requestCode == REQ_SCORE_IMAGE && data.getData() != null) {
+            final android.net.Uri uri = data.getData();
+            async(() -> {
+                android.graphics.Bitmap bmp;
+                try (java.io.InputStream in = ctx().getContentResolver().openInputStream(uri)) {
+                    bmp = android.graphics.BitmapFactory.decodeStream(in);
+                }
+                if (bmp == null) throw new UserException("The image could not be opened.");
+                String text = Qr.fromBitmap(bmp);
+                if (text == null) throw new UserException("No QR code was found in the image.");
+                return text;
+            }, text -> {
+                if (scoreCodeInput != null) scoreCodeInput.setText(text);
+            });
+        }
     }
 }

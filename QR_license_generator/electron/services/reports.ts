@@ -44,7 +44,7 @@ export class ReportService {
       stats: this.licenses.stats(),
       activities: this.activities(8),
       issuer: this.keys.status(),
-      packages: Number(this.ctx.db.scalar('SELECT COUNT(*) FROM packages')),
+      packages: Number(this.ctx.db.scalar('SELECT COUNT(*) FROM packages WHERE deleted_at IS NULL')),
       students: Number(this.ctx.db.scalar('SELECT COUNT(*) FROM students'))
     };
   }
@@ -112,7 +112,7 @@ export class ReportService {
     requirePermission(this.ctx, 'reports');
     const r = (raw || {}) as Record<string, unknown>;
     const o: ReportOptions = {
-      type: requireOneOf<ReportType>(r.type, ['license_summary', 'course_licenses', 'student_licenses', 'devices', 'sales', 'activity', 'synced_results', 'synced_progress'], 'report type'),
+      type: requireOneOf<ReportType>(r.type, ['license_summary', 'course_licenses', 'student_licenses', 'devices', 'sales', 'score_sales', 'activity', 'synced_results', 'synced_progress'], 'report type'),
       range: requireOneOf<string>(r.range || 'all', ['all', 'month', 'quarter', 'year', 'last_year'], 'time range'),
       packageId: r.packageId ? String(r.packageId) : null,
       status: requireOneOf<LicenseStatus | 'all'>(r.status || 'all', ['all', 'issued', 'activated', 'deactivated', 'revoked', 'expired'], 'status')
@@ -123,6 +123,25 @@ export class ReportService {
     if (o.type === 'synced_results' || o.type === 'synced_progress') {
       const t = o.type === 'synced_results' ? this.sync.resultsReport(o, this.since(o.range), this.until(o.range)) : this.sync.progressReport(o, this.since(o.range), this.until(o.range));
       return table(t.columns, t.rows);
+    }
+    if (o.type === 'score_sales') {
+      const since = this.since(o.range);
+      const until = this.until(o.range);
+      const where = [since ? 'issued_at >= :s' : '', until ? 'issued_at < :u' : ''].filter((x) => x);
+      const params: Record<string, string> = {};
+      if (since) params.s = since;
+      if (until) params.u = until;
+      const codes = this.ctx.db.all<{ deviceId: string; username: string | null; points: number; price: number | null; currency: string; issuedAt: string }>(
+        'SELECT device_id AS deviceId, username, points, price, currency, issued_at AS issuedAt FROM score_codes' + (where.length ? ' WHERE ' + where.join(' AND ') : '') + ' ORDER BY issued_at DESC',
+        params
+      );
+      const sums: Record<string, number> = {};
+      codes.forEach((c) => c.price !== null && (sums[c.currency] = (sums[c.currency] || 0) + Number(c.price)));
+      return table(
+        ['Date', 'Machine ID', 'Student', 'Points', 'Currency', 'Amount'],
+        codes.map((c) => [localDateTime(c.issuedAt), c.deviceId, c.username || '', c.points, c.currency, c.price === null ? '' : Math.round(Number(c.price) * 100) / 100]),
+        ['Total', codes.length + ' code(s)', '', codes.reduce((s, c) => s + c.points, 0), Object.keys(sums).join(' / '), Object.keys(sums).map((k) => Math.round(sums[k] * 100) / 100).join(' / ')]
+      );
     }
     const data = this.rows(o);
     const statuses: LicenseStatus[] = ['activated', 'issued', 'deactivated', 'revoked', 'expired'];
@@ -169,18 +188,20 @@ export class ReportService {
         return table(['Device ID', 'Student', 'Licenses', 'Courses', 'Last Activation'], Object.keys(by).map((k) => [k, by[k].student, by[k].n, Array.from(by[k].courses).join(', '), by[k].last ? localDateTime(by[k].last) : '']));
       }
       case 'sales': {
-        const by: Record<string, { course: string; month: string; currency: string; n: number; amount: number }> = {};
-        data.filter((x) => x.price !== null && x.status !== 'revoked').forEach((x) => {
+        // One row per month, course and machine ID (the student's device the license is bound to).
+        const by: Record<string, { course: string; month: string; machine: string; currency: string; n: number; amount: number }> = {};
+        data.filter((x) => x.status !== 'revoked').forEach((x) => {
           const month = localDate(x.issuedAt).slice(0, 7);
-          const k = x.title + '|' + month + '|' + x.currency;
-          if (!by[k]) by[k] = { course: x.title, month, currency: x.currency, n: 0, amount: 0 };
+          const machine = x.bindId || (x.machineBound ? 'Not bound' : 'Any device');
+          const k = month + '|' + x.title + '|' + machine + '|' + x.currency;
+          if (!by[k]) by[k] = { course: x.title, month, machine, currency: x.currency, n: 0, amount: 0 };
           by[k].n += 1;
-          by[k].amount += x.price as number;
+          by[k].amount += x.price === null ? 0 : Number(x.price);
         });
-        const rows = Object.keys(by).sort().map((k) => [by[k].month, by[k].course, by[k].n, by[k].currency, Math.round(by[k].amount * 100) / 100]);
+        const rows = Object.keys(by).sort().map((k) => [by[k].month, by[k].course, by[k].machine, by[k].n, by[k].currency, Math.round(by[k].amount * 100) / 100]);
         const sums: Record<string, number> = {};
         Object.keys(by).forEach((k) => (sums[by[k].currency] = (sums[by[k].currency] || 0) + by[k].amount));
-        return table(['Month', 'Course', 'Licenses sold', 'Currency', 'Amount'], rows, ['Total', '', rows.reduce((s, r) => s + Number(r[2]), 0), Object.keys(sums).join(' / '), Object.keys(sums).map((c) => Math.round(sums[c] * 100) / 100).join(' / ')]);
+        return table(['Month', 'Course', 'Machine ID', 'Licenses sold', 'Currency', 'Amount'], rows, ['Total', '', '', rows.reduce((s, r) => s + Number(r[3]), 0), Object.keys(sums).join(' / '), Object.keys(sums).map((c) => Math.round(sums[c] * 100) / 100).join(' / ')]);
       }
       case 'activity': {
         const since = this.since(o.range);

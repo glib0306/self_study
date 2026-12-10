@@ -261,3 +261,27 @@ export function CopyButton(props: { text: string; title: string; testId?: string
     </button>
   );
 }
+
+/** A QR code image that opens full screen when clicked, so a phone camera can read it from the monitor. */
+export function QrImage(props: { src: string; hint: string; closeHint?: string; testId?: string; className?: string; crisp?: boolean }) {
+  const [big, setBig] = React.useState(false);
+  // crisp: the image is rendered at 8 px per module; showing it at half size gives exactly 4 screen pixels per module (sharp edges read best).
+  const [size, setSize] = React.useState<number | null>(null);
+  React.useEffect(() => {
+    if (!big) return;
+    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && setBig(false);
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [big]);
+  return (
+    <>
+      <img src={props.src} alt="QR" className={'qr-zoomable ' + (props.className || '')} data-testid={props.testId} title={props.hint} onClick={() => setBig(true)} style={size ? { width: size, height: size } : undefined} onLoad={(e) => props.crisp && setSize(Math.round(e.currentTarget.naturalWidth / 2))} />
+      {big && (
+        <div className="overlay qr-full" data-testid="qr-full" onMouseDown={() => setBig(false)}>
+          <img src={props.src} alt="QR" />
+          <div className="qr-full-hint">{props.closeHint || 'Click anywhere or press Esc to close.'}</div>
+        </div>
+      )}
+    </>
+  );
+}

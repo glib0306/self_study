@@ -4,6 +4,7 @@ import android.content.ContentValues;
 
 import com.selfstudy.learningexplorer.core.Bytes;
 import com.selfstudy.learningexplorer.core.DeviceKeys;
+import com.selfstudy.learningexplorer.core.LicenseCompact;
 import com.selfstudy.learningexplorer.core.LicenseToken;
 import com.selfstudy.learningexplorer.core.UserException;
 
@@ -145,8 +146,23 @@ public final class Licenses implements Library.KeyProvider {
         // The stored columns must match the signed token (no tampering with the database).
         if (!t.licenseId.equals(r.getAsString("id")) || !t.courseId.equals(r.getAsString("course_id")) || !t.packageId.equals(r.getAsString("package_id"))
             || !t.keyId.equals(r.getAsString("key_id")) || !eq(t.bindId, r.getAsString("bind_id")) || !eq(t.expiresAt, r.getAsString("expires_at")))
-            return problem(LicenseToken.INVALID, "The stored license record does not match its signed token.");
+            return problem(LicenseToken.INVALID, TAMPERED_REASON);
         return problemOf(t);
+    }
+
+    private static final String TAMPERED_REASON = "The stored license record does not match its signed token.";
+
+    /** Titles of courses whose stored license differs from its signed token (an edited database). */
+    public List<String> tamperedCourses() {
+        List<String> out = new ArrayList<>();
+        for (ContentValues r : store.db.rows(SELECT)) {
+            LicenseToken.Problem p = evaluate(r);
+            if (p != null && TAMPERED_REASON.equals(p.reason)) {
+                Library.Pkg pkg = store.library.find(r.getAsString("course_id"));
+                out.add(pkg == null ? r.getAsString("course_id") : pkg.title);
+            }
+        }
+        return out;
     }
 
     /** The problem of a license revoked or deactivated by the administrator, or null. */
@@ -272,9 +288,11 @@ public final class Licenses implements Library.KeyProvider {
     /** Activates a license from its QR text and the separately delivered license number. Worker thread. */
     public Info activate(String token, String licenseNumber) throws Exception {
         if (token == null || token.trim().isEmpty()) throw new UserException("This is not a course license QR code.");
-        final String text = token.trim();
+        // A compact SLSP3 QR is stored in its classic SLSP1 / SLSP2 form (the signed text).
+        final String text = LicenseCompact.expand(token);
         final LicenseToken t = LicenseToken.parse(text, store.library.trustedKeys());
         // Version 2 licenses (QR-only) need no number; older version 1 licenses do.
+        store.integrity.requireNotLocked();
         if (t.needsNumber() && (licenseNumber == null || LicenseToken.normalizeNumber(licenseNumber).length() < 8 || licenseNumber.length() > 100))
             throw new UserException("This older license needs its license number. Enter the number you received with the QR code.");
         Library.Pkg pkg = store.library.find(t.courseId);
@@ -304,6 +322,7 @@ public final class Licenses implements Library.KeyProvider {
                 store.db.exec("DELETE FROM licenses WHERE id = ?", t.licenseId);
                 store.db.exec("INSERT INTO licenses (id, course_id, package_id, key_id, token, license_type, bind_id, issued_at, expires_at, activated_at, number_hint, protected_key, last_verified_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     t.licenseId, t.courseId, t.packageId, t.keyId, text, t.type, t.bindId, t.issuedAt, t.expiresAt, now, hint.substring(Math.max(0, hint.length() - 4)), protectedKey, now);
+                store.integrity.recordProof(t.courseId, t.licenseId, text, t.publisherFingerprint);
             });
         } finally {
             Bytes.wipe(key);
@@ -338,6 +357,8 @@ public final class Licenses implements Library.KeyProvider {
      */
     public String purchaseRequest(String courseId, String rebindLicenseId) throws Exception {
         Library.Pkg pkg = store.library.packageFor(courseId);
+        // A cracked device sends only its HX- ID: the generator refuses it and offers the unlock code.
+        if (store.integrity.cracked()) return store.displayDeviceId();
         String code = deviceKeys().purchaseRequest(pkg.courseId, pkg.id, store.deviceId, pkg.title, LicenseToken.isoNow(), rebindLicenseId);
         store.audit(rebindLicenseId != null ? "rebind_request" : "purchase_request", "license", rebindLicenseId, pkg.title);
         return code;
@@ -348,12 +369,12 @@ public final class Licenses implements Library.KeyProvider {
         Library.Pkg pkg = store.library.packageFor(courseId);
         String code = purchaseRequest(courseId, rebindLicenseId);
         StringBuilder b = new StringBuilder();
-        b.append(store.deviceId).append("\r\n\r\n");
+        b.append(store.displayDeviceId()).append("\r\n\r\n");
         b.append("# Course license request (Self-Learning Support Program)\r\n");
         b.append("# Course: ").append(pkg.title).append("\r\n");
         b.append("# Course ID: ").append(pkg.courseId).append("\r\n");
         b.append("# Package ID: ").append(pkg.id).append("\r\n");
-        b.append("# Machine ID: ").append(store.deviceId).append("\r\n");
+        b.append("# Machine ID: ").append(store.displayDeviceId()).append("\r\n");
         if (rebindLicenseId != null) b.append("# Re-bind license: ").append(rebindLicenseId).append("\r\n");
         b.append("# Request code: ").append(code).append("\r\n");
         return b.toString();

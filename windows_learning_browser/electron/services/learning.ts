@@ -6,7 +6,8 @@ import { CourseOutline, NoteRecord, PracticeOutcome, SectionStatus, SectionView 
 import { Question } from '../../shared/domain';
 import { PauChapter, PauCourseDocument, PauSection } from '../../shared/pau';
 import { scoreQuestion } from '../../shared/scoring';
-import { newId, nowIso, requireId, requireText, UserError } from '../util/common';
+import { newId, nowIso, parseJson, requireId, requireText, UserError } from '../util/common';
+import { AdaptiveAnswer, buildModel, rankQuestions } from '../../shared/adaptive';
 import { activity, Ctx } from './context';
 import { LibraryService } from './library';
 import { normalizeResponse, toStudentQuestion } from './questionView';
@@ -74,6 +75,7 @@ export class LearningService {
     const sid = this.sid();
     const now = nowIso();
     this.score.ensureStarted(sid);
+    this.score.requireCanStudy(sid);
     this.ctx.db.tx(() => {
       if (!this.ctx.db.scalar('SELECT 1 FROM section_progress WHERE student_id = :s AND section_id = :x', { s: sid, x: section.id })) {
         this.ctx.db.run('INSERT INTO section_progress (student_id, course_id, section_id, status, first_visited_at) VALUES (:s, :c, :x, :st, :now)', { s: sid, c: courseId, x: section.id, st: 'in_progress', now });
@@ -119,7 +121,7 @@ export class LearningService {
       doc: section.doc,
       materials: section.materials.slice().sort((a, b) => a.position - b.position),
       assets,
-      questions: section.questions.map((q) => toStudentQuestion(q, doc.categories)),
+      ...this.adaptivePractice(doc, courseId, sid, section.questions),
       status: st[section.id] || 'in_progress',
       bookmarked: !!this.ctx.db.scalar('SELECT 1 FROM bookmarks WHERE student_id = :s AND section_id = :x', { s: sid, x: section.id }),
       prevSectionId: index > 0 ? flat[index - 1].id : null,
@@ -140,6 +142,7 @@ export class LearningService {
     const doc = await this.library.load(requireId(courseId, 'course'));
     const { section } = findSection(doc, requireId(sectionId, 'section'));
     const sid = this.sid();
+    this.score.requireCanStudy(sid);
     // One transaction: progress, its outbox row and the score event are stored together.
     const delta = this.ctx.db.tx(() => {
       const row = this.ctx.db.get<{ status: string }>('SELECT status FROM section_progress WHERE student_id = :s AND section_id = :x', { s: sid, x: section.id });
@@ -162,7 +165,6 @@ export class LearningService {
   }
 
   saveScroll(sectionId: string, value: number): void {
-    if (!this.settings.get().autoSaveReading) return;
     if (typeof value !== 'number' || !isFinite(value)) return;
     this.ctx.db.run('UPDATE section_progress SET scroll = :v WHERE student_id = :s AND section_id = :x', { v: Math.max(0, Math.min(1, value)), s: this.sid(), x: requireId(sectionId, 'section') });
   }
@@ -188,7 +190,6 @@ export class LearningService {
   }
 
   addNote(courseId: string, sectionId: string, text: unknown): NoteRecord {
-    if (!this.settings.get().enableNotes) throw new UserError('Learning notes are turned off in Settings.');
     const body = requireText(text, 'Note', 1, 5000);
     const id = newId();
     const now = nowIso();
@@ -228,11 +229,42 @@ export class LearningService {
 
   /* ---------------- practice ---------------- */
 
+  /** Every first answer to this course's questions on this device (practice and submitted assessments). */
+  adaptiveAnswers(courseId: string): AdaptiveAnswer[] {
+    const out: AdaptiveAnswer[] = this.ctx.db.all<AdaptiveAnswer>(
+      'SELECT student_id AS studentId, question_id AS questionId, fraction, at FROM practice_attempts WHERE course_id = :c',
+      { c: courseId }
+    );
+    this.ctx.db
+      .all<{ s: string; j: string | null; at: string | null }>("SELECT student_id AS s, result_json AS j, submitted_at AS at FROM exam_attempts WHERE course_id = :c AND status = 'submitted'", { c: courseId })
+      .forEach((r) => {
+        const fr = parseJson<{ questionFractions?: Record<string, number> }>(r.j || '{}', {}).questionFractions || {};
+        Object.keys(fr).forEach((q) => out.push({ studentId: r.s, questionId: q, fraction: Number(fr[q]) || 0, at: r.at || '' }));
+      });
+    return out;
+  }
+
+  /** Practice questions in the adaptive order, with their hints (shared/adaptive.ts). */
+  private adaptivePractice(doc: PauCourseDocument, courseId: string, sid: string, questions: Question[]): Pick<SectionView, 'questions' | 'practiceHints'> {
+    const labels: Record<string, string> = {};
+    doc.chapters.forEach((c) => c.sections.forEach((s) => s.questions.forEach((q) => (labels[q.id] = q.difficulty))));
+    const model = buildModel(this.adaptiveAnswers(courseId), labels);
+    const best: Record<string, number> = {};
+    this.ctx.db
+      .all<{ q: string; f: number }>('SELECT question_id AS q, MAX(fraction) AS f FROM practice_attempts WHERE student_id = :s AND course_id = :c GROUP BY question_id', { s: sid, c: courseId })
+      .forEach((r) => (best[r.q] = r.f));
+    const ranked = rankQuestions(model, sid, questions, best);
+    const byId: Record<string, Question> = {};
+    questions.forEach((q) => (byId[q.id] = q));
+    return { questions: ranked.order.map((id) => toStudentQuestion(byId[id], doc.categories)), practiceHints: ranked.hints };
+  }
+
   async practiceCheck(courseId: string, questionId: string, response: unknown): Promise<PracticeOutcome> {
     const doc = await this.library.load(requireId(courseId, 'course'));
     const found = findQuestion(doc, requireId(questionId, 'question'));
     if (!found) throw new UserError('Question not found.');
     const sid = this.sid();
+    this.score.requireCanStudy(sid);
     const result = scoreQuestion(found.question, normalizeResponse(found.question, response));
     const previous = Number(this.ctx.db.scalar('SELECT COUNT(*) FROM practice_attempts WHERE student_id = :s AND question_id = :q', { s: sid, q: found.question.id }) || 0);
     this.ctx.db.run('INSERT INTO practice_attempts (id, student_id, course_id, section_id, question_id, fraction, correct, at) VALUES (:id, :s, :c, :x, :q, :f, :ok, :now)', {

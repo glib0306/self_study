@@ -132,6 +132,7 @@ export class ExamService {
     const a = this.assessment(doc, requireId(assessmentId, 'assessment'));
     const open = this.ctx.db.get<{ id: string }>("SELECT id FROM exam_attempts WHERE student_id = :s AND assessment_id = :a AND status = 'in_progress'", { s: sid, a: a.id });
     if (open) return this.view(open.id);
+    this.score.requireCanStudy(sid);
     const ids = a.questionIds.filter((id) => !!findQuestion(doc, id));
     if (ids.length === 0) throw new UserError('This assessment has no questions.');
     const order = a.shuffleQuestions ? seededShuffle(ids, randomBytes(8).toString('hex')) : ids;

@@ -109,7 +109,8 @@ public final class LicenseToken {
     }
 
     public static LicenseToken parse(String text, List<TrustedKey> trusted, long nowMs) throws UserException {
-        String t = text == null ? "" : text.trim();
+        // A compact SLSP3 QR expands to its classic signed text, which is what is verified and stored.
+        String t = text != null && text.length() > 8000 ? text : LicenseCompact.expand(text);
         String[] parts = t.split("\\.");
         boolean delegated = parts.length == 5 && PREFIX_DELEGATED.equals(parts[0]);
         if (t.length() > 8000 || !(delegated || (parts.length == 3 && PREFIX.equals(parts[0])))) throw new UserException("This is not a course license QR code.");
@@ -263,7 +264,8 @@ public final class LicenseToken {
     public Problem problem(PackageInfo pkg, String machineId, String deviceFingerprint, long nowMs, boolean clockRolledBack) {
         if (pkg == null) return new Problem(INVALID, "The course package is not installed.");
         if (!courseId.equals(pkg.courseId)) return new Problem(INVALID, "The license is for a different course.");
-        if (pkg.publisherFingerprint != null && !pkg.publisherFingerprint.equals(publisherFingerprint))
+        // From the package publisher, or from a generator whose course list (.pcs) names this installed package.
+        if (pkg.publisherFingerprint != null && !pkg.publisherFingerprint.equals(publisherFingerprint) && !publisherFingerprint.equals(pkg.catalogIssuerFingerprint))
             return new Problem(INVALID, "The license was issued by a different publisher than the course package.");
         if (!packageId.equals(pkg.packageId) || !keyId.equals(pkg.keyId))
             return new Problem(INVALID, "The license is for another version of this course. Import the matching package or request a new license.");
@@ -290,12 +292,19 @@ public final class LicenseToken {
         public final String packageId;
         public final String keyId;
         public final String publisherFingerprint;
+        /** The generator whose trusted course list names this exact package, or null. */
+        public final String catalogIssuerFingerprint;
 
         public PackageInfo(String courseId, String packageId, String keyId, String publisherFingerprint) {
+            this(courseId, packageId, keyId, publisherFingerprint, null);
+        }
+
+        public PackageInfo(String courseId, String packageId, String keyId, String publisherFingerprint, String catalogIssuerFingerprint) {
             this.courseId = courseId;
             this.packageId = packageId;
             this.keyId = keyId;
             this.publisherFingerprint = publisherFingerprint;
+            this.catalogIssuerFingerprint = catalogIssuerFingerprint;
         }
 
         public static PackageInfo of(PauPackage p) {

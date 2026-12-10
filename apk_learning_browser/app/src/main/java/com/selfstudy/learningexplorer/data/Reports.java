@@ -61,7 +61,7 @@ public final class Reports {
             c.fileSize = p.fileSize;
             c.importedAt = p.importedAt;
             c.publisherFingerprint = p.publisherFp;
-            c.trusted = store.library.isTrusted(p.publisherFp);
+            c.trusted = store.library.packageTrusted(p);
             Licenses.Info lic = store.licenses.status(p.courseId);
             c.license = !c.trusted ? "untrusted" : lic == null ? "none" : lic.state;
             c.licenseReason = !c.trusted ? "The publisher of this course is not trusted yet." : lic == null ? "No license is activated for this course." : lic.reason;

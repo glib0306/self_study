@@ -29,6 +29,7 @@ public final class Store {
     public final SyncOutbox outbox;
     public final Accounts accounts;
     public final ScoreEngine score;
+    public final Integrity integrity;
     public final Library library;
     public final Licenses licenses;
     public final Learning learning;
@@ -61,6 +62,7 @@ public final class Store {
         settings = Settings.fromJson(db.setting("settings"));
         accounts = new Accounts(this);
         score = new ScoreEngine(this);
+        integrity = new Integrity(this);
         library = new Library(this);
         licenses = new Licenses(this);
         library.setKeys(licenses);
@@ -84,6 +86,11 @@ public final class Store {
             db.setSetting("deviceSeed", stored);
         }
         return DeviceId.fromSeed(stored);
+    }
+
+    /** The device ID to show and send: HX-... once this Learning Explorer is known to be cracked (see {@link Integrity}). */
+    public String displayDeviceId() {
+        return integrity.displayDeviceId();
     }
 
     /* ---------------- session ---------------- */

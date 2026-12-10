@@ -131,7 +131,7 @@ public final class AboutPage extends Page {
         LinearLayout sys = card(b, null, 0);
         cardTitle(sys, "System Info", R.drawable.ic_cpu, null, null);
         kv(sys, "Operating system", "Android " + Build.VERSION.RELEASE + " (API " + Build.VERSION.SDK_INT + ")");
-        kv(sys, "Device ID", store.deviceId);
+        kv(sys, "Device ID", store.displayDeviceId());
         kv(sys, "Face sign-in", FaceEngine.supported() ? T.t("Available") : T.t("Needs Android 5.0 or newer"));
         // Counting licenses verifies their signatures and the integrity check reads the whole database: off the main thread.
         final LinearLayout facts = new LinearLayout(ctx());

@@ -44,18 +44,23 @@ public final class CoursesPage extends Page {
     private static final int REQ_PEM = 22;
     private static final int REQ_FOLDER_TREE = 23;
     private static final int REQ_STORAGE = 24;
+    private static final int REQ_COURSE_LIST = 25;
+    /** Courses ticked in the course list (package ids). */
+    private final java.util.Set<String> picked = new java.util.LinkedHashSet<>();
+    private LinearLayout catalogHost;
     private String filter = "all";
     private String query = "";
     private boolean searching;
 
     @Override
     protected String[] menuItems() {
-        return new String[] {"Import (.pau)", "Downloads", "License (QR)"};
+        return new String[] {"Import course list (.pcs)", "Import (.pau)", "Downloads", "License (QR)"};
     }
 
     @Override
     protected boolean onMenuItem(String item) {
-        if ("Import (.pau)".equals(item)) openCourseFolder();
+        if ("Import course list (.pcs)".equals(item)) importCourseList();
+        else if ("Import (.pau)".equals(item)) openCourseFolder();
         else if ("Downloads".equals(item)) main().show("downloads", null);
         else if ("License (QR)".equals(item)) main().show("license", null);
         else return false;
@@ -129,6 +134,10 @@ public final class CoursesPage extends Page {
             });
             q.requestFocus();
         }
+        catalogHost = new LinearLayout(ctx());
+        catalogHost.setOrientation(LinearLayout.VERTICAL);
+        b.addView(catalogHost);
+        async(() -> store.library.catalog(), this::renderCatalog);
         tabHost = new LinearLayout(ctx());
         tabHost.setOrientation(LinearLayout.VERTICAL);
         b.addView(tabHost);
@@ -172,8 +181,9 @@ public final class CoursesPage extends Page {
         }
         if (list.isEmpty()) empty(b, R.drawable.ic_book_open, "No courses imported", "Import a .pau package from your teacher, a USB stick or the Downloads page.");
         else if (shown == 0) empty(b, R.drawable.ic_search, "No course matches", null);
+        softButton(b, "Import course list (.pcs)", R.drawable.ic_list_checks, v -> importCourseList());
         View imp = softButton(null, "Import .pau Package", R.drawable.ic_upload, v -> openCourseFolder());
-        View lic = softButton(null, "Verify License (QR)", R.drawable.ic_qr_code, v -> main().show("license", null));
+        View lic = softButton(null, "License (QR)", R.drawable.ic_qr_code, v -> main().show("license", null));
         if (narrow()) {
             b.addView(imp, Ui.lpMargins(ctx(), ViewGroup.LayoutParams.MATCH_PARENT, dp(54), 0, 6, 0, 4));
             b.addView(lic, Ui.lpMargins(ctx(), ViewGroup.LayoutParams.MATCH_PARENT, dp(54), 0, 4, 0, 4));
@@ -249,7 +259,7 @@ public final class CoursesPage extends Page {
 
     private void courseMenu(View anchor, final Reports.CourseSummary c) {
         androidx.appcompat.widget.PopupMenu pm = new androidx.appcompat.widget.PopupMenu(ctx(), anchor);
-        final String[] items = {"Details", "Verify", "License (QR)", "Remove"};
+        final String[] items = {"Details", "License (QR)", "Remove"};
         for (int i = 0; i < items.length; i++) pm.getMenu().add(0, i, i, T.t(items[i]));
         pm.setOnMenuItemClickListener(mi -> {
             switch (mi.getItemId()) {
@@ -257,12 +267,6 @@ public final class CoursesPage extends Page {
                     details(c);
                     break;
                 case 1:
-                    async(() -> {
-                        store.library.verifyInstalled(c.courseId);
-                        return true;
-                    }, ok -> Ui.info(ctx(), "Verify", T.t("Package integrity verified: the signature and all content hashes are valid.")));
-                    break;
-                case 2:
                     openLicense(c.courseId);
                     break;
                 default:
@@ -288,6 +292,178 @@ public final class CoursesPage extends Page {
         a.putString(LicensePage.ARG_COURSE, courseId);
         a.putString(LicensePage.ARG_TAB, "activate");
         main().show("license", a);
+    }
+
+    /* ---------------- course list (.pcs) ---------------- */
+
+    /**
+     * The courses of the course list from the QR License Number Generator: the
+     * student ticks the courses they need and installs them from the .pau
+     * files in the walbong folder.
+     */
+    private void renderCatalog(List<Library.CatalogCourse> rows) {
+        if (catalogHost == null || !isAdded()) return;
+        catalogHost.removeAllViews();
+        if (rows.isEmpty()) return;
+        LinearLayout card = card(catalogHost, "Course list", R.drawable.ic_list_checks);
+        java.util.Set<String> still = new java.util.HashSet<>();
+        for (Library.CatalogCourse c : rows) if (!"this".equals(c.installed)) still.add(c.packageId);
+        picked.retainAll(still);
+        final MaterialButtonHolder install = new MaterialButtonHolder();
+        for (int i = 0; i < rows.size(); i++) {
+            final Library.CatalogCourse c = rows.get(i);
+            LinearLayout line = new LinearLayout(ctx());
+            line.setGravity(Gravity.CENTER_VERTICAL);
+            line.setPadding(0, dp(6), 0, dp(6));
+            final android.widget.CheckBox box = new android.widget.CheckBox(ctx());
+            boolean installed = "this".equals(c.installed);
+            box.setEnabled(!installed);
+            box.setChecked(picked.contains(c.packageId));
+            box.setOnCheckedChangeListener((v, on) -> {
+                if (on) picked.add(c.packageId);
+                else picked.remove(c.packageId);
+                install.update(picked.size());
+            });
+            line.addView(box);
+            LinearLayout text = new LinearLayout(ctx());
+            text.setOrientation(LinearLayout.VERTICAL);
+            text.addView(Ui.text(ctx(), c.title, 16, col(R.color.textPrimary), true));
+            String price = c.price == null ? "" : "  |  " + T.t("Price") + ": " + Ui.num(c.price) + " " + c.currency;
+            text.addView(Ui.text(ctx(), (c.code == null || c.code.isEmpty() ? "" : c.code + "  |  ") + "v" + c.versionLabel + "  |  " + Ui.size(c.size) + price, 13, col(R.color.textSecondary), false));
+            line.addView(text, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
+            line.addView(installed ? chip(T.t("Installed"), R.drawable.ic_check, R.color.green, R.color.tintGreen)
+                : "other".equals(c.installed) ? chip(T.t("Other version installed"), 0, R.color.amber, R.color.tintAmber)
+                : chip(T.t("Not installed"), 0, R.color.textSecondary, R.color.surfaceAlt));
+            if (!installed) line.setOnClickListener(v -> box.setChecked(!box.isChecked()));
+            card.addView(line);
+            if (i < rows.size() - 1) divider(card);
+        }
+        TextView from = Ui.text(ctx(), T.t("From {name}. Copy the .pau files into the walbong folder, tick the courses you need and install them.", "name", rows.get(0).issuerName), 13, col(R.color.textSecondary), false);
+        from.setPadding(0, dp(8), 0, dp(4));
+        card.addView(from);
+        install.button = button(card, T.t("Install selected ({n})", "n", String.valueOf(picked.size())), R.drawable.ic_download, true, v -> installPicked());
+        install.update(picked.size());
+    }
+
+    /** The install button, kept in step with the ticked courses. */
+    private final class MaterialButtonHolder {
+        com.google.android.material.button.MaterialButton button;
+
+        void update(int n) {
+            if (button == null) return;
+            button.setText(T.t("Install selected ({n})", "n", String.valueOf(n)));
+            button.setEnabled(n > 0);
+        }
+    }
+
+    private static boolean isCourseListName(String name) {
+        return name != null && !name.startsWith(".") && name.toLowerCase(java.util.Locale.ROOT).endsWith(".pcs");
+    }
+
+    /** Course lists in the walbong folder; any other place through the system file picker. */
+    private void importCourseList() {
+        final Activity a = requireActivity();
+        Ui.run(a, () -> CourseFolderSource.list(a, CoursesPage::isCourseListName), l -> {
+            if (!isAdded()) return;
+            if (l.state != CourseFolderSource.State.READY || l.entries.isEmpty()) {
+                pickCourseList();
+                return;
+            }
+            final LinearLayout box = new LinearLayout(ctx());
+            box.setOrientation(LinearLayout.VERTICAL);
+            box.setPadding(dp(22), dp(8), dp(22), dp(4));
+            final AlertDialog d = new AlertDialog.Builder(ctx()).setTitle(T.t("Import course list (.pcs)")).setView(box)
+                .setNegativeButton(T.t("Close"), null)
+                .setPositiveButton(T.t("Browse other location..."), (x, y) -> pickCourseList())
+                .show();
+            for (int i = 0; i < l.entries.size(); i++) {
+                final CourseFolder.Entry e = l.entries.get(i);
+                row(box, R.drawable.ic_list_checks, R.color.blue, R.color.tintBlue, e.name, l.where, null, v -> {
+                    Ui.dismiss(d);
+                    readCourseList(() -> CourseFolderSource.open(a.getApplicationContext(), e));
+                });
+                if (i < l.entries.size() - 1) divider(box);
+            }
+        }, null);
+    }
+
+    private void pickCourseList() {
+        Intent i = new Intent(Build.VERSION.SDK_INT >= 19 ? Intent.ACTION_OPEN_DOCUMENT : Intent.ACTION_GET_CONTENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("*/*");
+        try {
+            startActivityForResult(Intent.createChooser(i, T.t("Import course list (.pcs)")), REQ_COURSE_LIST);
+        } catch (Exception e) {
+            Ui.info(ctx(), "Import", T.t("No file picker is available. Copy the .pcs file into the walbong folder."));
+        }
+    }
+
+    private interface StreamOpener {
+        InputStream open() throws Exception;
+    }
+
+    private void readCourseList(final StreamOpener opener) {
+        final Activity a = requireActivity();
+        Ui.run(a, () -> {
+            try (InputStream in = opener.open()) {
+                if (in == null) throw new UserException("The file could not be opened.");
+                return store.library.importCatalog(com.selfstudy.learningexplorer.core.Bytes.utf8(com.selfstudy.learningexplorer.core.Bytes.readAll(in, com.selfstudy.learningexplorer.core.CourseCatalog.MAX_BYTES)));
+            } catch (SecurityException | java.io.FileNotFoundException e) {
+                throw new UserException("The file could not be opened.");
+            }
+        }, c -> {
+            if (!isAdded()) return;
+            Ui.toast(ctx(), T.t("Course list of {name} imported: {n} course(s). Tick the courses you need and install them.", "name", c.issuerName, "n", String.valueOf(c.courses.size())));
+            rebuild();
+        });
+    }
+
+    /** Installs the ticked courses from the .pau files in the walbong folder. */
+    private void installPicked() {
+        if (picked.isEmpty()) return;
+        final Context app = ctx().getApplicationContext();
+        final List<String> ids = new java.util.ArrayList<>(picked);
+        Ui.run(requireActivity(), () -> CourseFolderSource.list(app), l -> {
+            if (!isAdded()) return;
+            if (l.state != CourseFolderSource.State.READY) {
+                // Access to the walbong folder first (permission or folder grant), as for "Import (.pau)".
+                Ui.toast(ctx(), T.t("Allow access to the walbong folder, then tap Install selected again."));
+                openCourseFolder();
+                return;
+            }
+            final List<Library.PackageSource> files = new java.util.ArrayList<>();
+            for (final CourseFolder.Entry e : l.entries)
+                files.add(new Library.PackageSource() {
+                    @Override
+                    public String name() {
+                        return e.name;
+                    }
+
+                    @Override
+                    public long size() {
+                        return e.size;
+                    }
+
+                    @Override
+                    public InputStream open() throws Exception {
+                        return CourseFolderSource.open(app, e);
+                    }
+                });
+            runWithProgress("Install selected", "Copying and verifying the packages...", progress -> store.library.installFromCatalog(ids, files), outcomes -> {
+                int ok = 0;
+                StringBuilder failed = new StringBuilder();
+                for (Library.InstallOutcome o : outcomes) {
+                    if (o.ok) ok++;
+                    else failed.append(failed.length() > 0 ? "\n\n" : "").append(o.title == null ? "" : o.title + ": ").append(T.t(o.message));
+                }
+                picked.clear();
+                if (failed.length() > 0) Ui.info(ctx(), "Course list", (ok > 0 ? T.t("{n} course(s) installed.", "n", String.valueOf(ok)) + "\n\n" : "") + failed);
+                else Ui.toast(ctx(), T.t("{n} course(s) installed.", "n", String.valueOf(ok)));
+                rebuild();
+                if (ok > 0) Ui.confirm(ctx(), "Activate License", T.t("Each course package is encrypted. To open a course on this computer you need a license for it, issued by your teacher or the course provider.").replace("computer", "device"),
+                    "Activate License", false, () -> main().show("license", null));
+            });
+        }, null);
     }
 
     /* ---------------- details ---------------- */
@@ -318,10 +494,6 @@ public final class CoursesPage extends Page {
         final AlertDialog d = new AlertDialog.Builder(ctx()).setTitle(c.title).setView(sv)
             .setPositiveButton(T.t("active".equals(c.license) ? "Continue Learning" : "untrusted".equals(c.license) ? "Trust publisher" : "Activate License"), (x, y) -> primaryAction(c))
             .setNeutralButton(T.t("Remove"), (x, y) -> remove(c))
-            .setNegativeButton(T.t("Verify"), (x, y) -> async(() -> {
-                store.library.verifyInstalled(c.courseId);
-                return true;
-            }, ok -> Ui.info(ctx(), "Verify", T.t("Package integrity verified: the signature and all content hashes are valid."))))
             .create();
         d.show();
     }
@@ -489,6 +661,11 @@ public final class CoursesPage extends Page {
         if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) return;
         if (requestCode == REQ_IMPORT) importUri(data.getData());
         if (requestCode == REQ_PEM) importPem(data.getData());
+        if (requestCode == REQ_COURSE_LIST) {
+            final Uri uri = data.getData();
+            final Context app = ctx().getApplicationContext();
+            readCourseList(() -> app.getContentResolver().openInputStream(uri));
+        }
         if (requestCode == REQ_FOLDER_TREE && Build.VERSION.SDK_INT >= 21) {
             try {
                 CourseFolderSource.keepTree(ctx(), data.getData(), data.getFlags());

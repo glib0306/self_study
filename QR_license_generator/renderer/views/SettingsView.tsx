@@ -1,4 +1,4 @@
-/** Settings: system, license, package, database, storage, device, account and update preferences. */
+/** Settings: general preferences, license prefix and generator key, backup, accounts. */
 import React, { useEffect, useState } from 'react';
 import {
   Building2,
@@ -8,23 +8,16 @@ import {
   Download,
   FolderOpen,
   Globe,
-  HardDrive,
   KeyRound,
-  Monitor,
-  Package,
-  RefreshCw,
   RotateCcw,
   Save,
   Settings as SettingsIcon,
   Shield,
-  ShieldCheck,
   SlidersHorizontal,
   Sun,
   Upload,
   User,
   Zap,
-  CheckCircle2,
-  AlertTriangle,
   FileText,
   UserPlus,
   Trash2,
@@ -33,20 +26,16 @@ import {
 import { AdminUser, GeneratorSettings, IssuerStatus, ROLE_LABELS, Role, StorageInfo, SystemInfo } from '../../shared/generator';
 import { api } from '../lib/api';
 import { applyTheme, useApp, useLoad } from '../lib/app';
-import { formatBytes, formatDate, formatDateTime } from '../lib/format';
-import { Badge, Card, Check, Modal, PageHeader, Spinner } from '../components/ui';
+import { formatDateTime } from '../lib/format';
+import { Badge, Card, Check, Modal, PageHeader } from '../components/ui';
 
-type Tab = 'general' | 'license' | 'package' | 'database' | 'storage' | 'devices' | 'system' | 'update';
+type Tab = 'general' | 'license' | 'database' | 'system';
 
 const TABS: Array<{ id: Tab; label: string; icon: LucideIcon }> = [
   { id: 'general', label: 'General', icon: SettingsIcon },
   { id: 'license', label: 'License', icon: Shield },
-  { id: 'package', label: 'Package (.pau)', icon: Package },
-  { id: 'database', label: 'Database', icon: Database },
-  { id: 'storage', label: 'Storage', icon: FolderOpen },
-  { id: 'devices', label: 'Devices', icon: Monitor },
-  { id: 'system', label: 'System', icon: SlidersHorizontal },
-  { id: 'update', label: 'Local Update', icon: RefreshCw }
+  { id: 'database', label: 'Backup', icon: Database },
+  { id: 'system', label: 'System', icon: SlidersHorizontal }
 ];
 
 function Row(props: { icon: LucideIcon; label: string; children: React.ReactNode }) {
@@ -80,75 +69,137 @@ function FolderInput(props: { value: string; onChange: (v: string) => void; whic
   );
 }
 
+/** The generator's signing key: students confirm this fingerprint when they import the course list (.pcs). */
 function IssuerCard() {
   const app = useApp();
   const t = app.t;
-  const [s, reload] = useLoad<IssuerStatus | null>(() => api.keys.status(), [], null);
-  if (!s) return <Spinner />;
-  const c = s.certificate;
+  const [s] = useLoad<IssuerStatus | null>(() => api.keys.status(), [app.version], null);
+  if (!s) return null;
   return (
-    <Card title={t('Issuer key and certificate')} icon={KeyRound}>
+    <Card title={t('Generator key')} icon={KeyRound}>
       <div className="kv wide">
-        <div>{t('Issuer key fingerprint')}</div>
-        <div className="mono small" style={{ wordBreak: 'break-all' }}>
+        <div>{t('Key fingerprint')}</div>
+        <div className="mono small" style={{ wordBreak: 'break-all' }} data-testid="issuer-fingerprint">
           {s.issuerFingerprint}
         </div>
-        <div>{t('Escrow key fingerprint')}</div>
-        <div className="mono small" style={{ wordBreak: 'break-all' }}>
-          {s.escrowFingerprint}
-        </div>
-        <div>{t('Certificate')}</div>
-        <div>
-          {!c ? (
-            <Badge color="amber">{t('Not linked')}</Badge>
-          ) : c.state === 'valid' ? (
-            <Badge color="green">
-              <CheckCircle2 size={14} /> {t('Valid')}
-            </Badge>
-          ) : (
-            <Badge color="red">{t(c.state === 'expired' ? 'Expired' : 'Not valid yet')}</Badge>
-          )}
-        </div>
-        {c && (
-          <>
-            <div>{t('Name')}</div>
-            <div>{c.name}</div>
-            <div>{t('Valid')}</div>
-            <div>
-              {formatDate(c.validFrom)} – {c.validUntil ? formatDate(c.validUntil) : t('no end date')}
-            </div>
-            <div>{t('Publisher fingerprint')}</div>
-            <div className="mono small" style={{ wordBreak: 'break-all' }}>
-              {c.publisherFingerprint}
-            </div>
-            <div>{t('Courses')}</div>
-            <div>{c.courses ? c.courses.length : t('All courses of the publisher')}</div>
-          </>
+      </div>
+      <div className="small muted mt">{t('Licenses, score codes and the course list (.pcs) are signed with this key. Learning Explorer shows this fingerprint when the course list is imported.')}</div>
+    </Card>
+  );
+}
+
+/**
+ * Per-organisation escrow: a Problem Editor that imports this generator's
+ * organisation key (.slsporg) wraps course keys for it instead of the product
+ * key, so only this organisation's generators can import those courses.
+ */
+function OrganizationKeyCard() {
+  const app = useApp();
+  const t = app.t;
+  const [list, reload] = useLoad(() => api.keys.organizationKeys(), [app.version], []);
+  const [dialog, setDialog] = useState<null | { mode: 'export' | 'import'; password: string }>(null);
+  const done = async () => {
+    if (!dialog) return;
+    if (dialog.mode === 'export') {
+      const f = await app.run(() => api.keys.exportOrganizationTransfer(dialog.password));
+      if (f) app.notify(t('Organisation key for another generator saved to {path}. Give the password separately.', { path: f }), 'success');
+      if (f !== undefined) setDialog(null);
+    } else {
+      const k = await app.run(() => api.keys.importOrganizationTransfer(dialog.password));
+      if (k) {
+        app.notify(t('Organisation key "{name}" imported. Courses built for it can now be imported.', { name: k.name }), 'success');
+        setDialog(null);
+        reload();
+      }
+    }
+  };
+  return (
+    <Card title={t('Organisation key')} icon={Building2}>
+      <div className="small muted">
+        {t(
+          'Courses carry their content key for the built-in product key, so any QR License Number Generator can import them. For more protection, give the organisation key to your Problem Editors (Settings > Organisation key): their courses can then only be imported by generators that hold this key.'
         )}
       </div>
-      <div className="small muted mt">
-        {t('1. Save the link request and give it to the Problem Editor (Settings > Licensing > Link generator...). 2. Import the certificate it saves. The publisher key stays in the Problem Editor.')}
-      </div>
-      <div className="row wrap mt" style={{ gap: 8 }}>
-        <button className="btn" onClick={() => app.run(() => api.keys.saveLinkRequest(), 'Link request saved.')} data-testid="save-link-request">
-          <FileText size={16} /> {t('Save link request (.slspreq)')}
-        </button>
+      <table className="table mt">
+        <thead>
+          <tr>
+            <th>{t('Name')}</th>
+            <th>{t('Key fingerprint')}</th>
+            <th />
+          </tr>
+        </thead>
+        <tbody>
+          {list.map((k) => (
+            <tr key={k.fingerprint} data-testid="org-key-row">
+              <td>
+                {k.name} {k.own ? <Badge color="blue">{t('This generator')}</Badge> : <Badge color="gray">{t('Imported')}</Badge>}
+              </td>
+              <td className="mono small" style={{ wordBreak: 'break-all' }}>
+                {k.fingerprint.slice(0, 32)}…
+              </td>
+              <td className="right">
+                {!k.own && (
+                  <button
+                    className="btn sm"
+                    title={t('Remove')}
+                    onClick={async () => {
+                      if (await app.confirm({ title: t('Remove'), message: t('Remove organisation key "{name}"? Courses built for it can no longer be imported here.', { name: k.name }), danger: true, confirmText: t('Remove') })) {
+                        await app.run(() => api.keys.removeOrganizationKey(k.fingerprint), 'Removed.');
+                        reload();
+                      }
+                    }}
+                  >
+                    <Trash2 size={14} />
+                  </button>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div className="row mt" style={{ flexWrap: 'wrap', gap: 8 }}>
         <button
-          className="btn primary"
-          onClick={async () => {
-            const before = s.certificate ? s.certificate.importedAt : null;
-            const r = await app.run(() => api.keys.importCertificate());
-            // Cancelling the file dialog returns the unchanged status.
-            if (r && r.certificate && r.certificate.importedAt !== before) {
-              app.notify(t('Certificate imported.'), 'success');
-              reload();
-              app.bump();
-            }
-          }}
+          className="btn"
+          data-testid="export-org-key"
+          onClick={() => app.run(() => api.keys.exportOrganizationKey()).then((f) => f && app.notify(t('Organisation key saved to {path}. Import it in the Problem Editor.', { path: f }), 'success'))}
         >
-          <ShieldCheck size={16} /> {t('Import certificate (.slspcert)')}
+          <Download size={16} /> {t('Export for the Problem Editor (.slsporg)')}
+        </button>
+        <button className="btn" onClick={() => setDialog({ mode: 'export', password: '' })} data-testid="export-org-transfer">
+          <Download size={16} /> {t('Export for another generator…')}
+        </button>
+        <button className="btn" onClick={() => setDialog({ mode: 'import', password: '' })} data-testid="import-org-transfer">
+          <Upload size={16} /> {t('Import from another generator…')}
         </button>
       </div>
+      {dialog && (
+        <Modal
+          title={t(dialog.mode === 'export' ? 'Export organisation key for another generator' : 'Import organisation key')}
+          onClose={() => setDialog(null)}
+          footer={
+            <>
+              <button className="btn" onClick={() => setDialog(null)}>
+                {t('Cancel')}
+              </button>
+              <button className="btn primary" disabled={dialog.password.length < 8} onClick={done} data-testid="org-transfer-ok">
+                {t(dialog.mode === 'export' ? 'Save file…' : 'Choose file…')}
+              </button>
+            </>
+          }
+        >
+          <div className="small muted">
+            {t(
+              dialog.mode === 'export'
+                ? 'The file contains the private organisation key, sealed with this password. Anyone with the file and the password can open your courses: keep both safe and send them separately.'
+                : 'Choose the .slsporg key file exported by the other generator and enter its password.'
+            )}
+          </div>
+          <div className="field mt">
+            <label>{t('Password (at least 8 characters)')}</label>
+            <input className="input" type="password" value={dialog.password} onChange={(e) => setDialog({ mode: dialog.mode, password: e.target.value })} data-testid="org-transfer-password" />
+          </div>
+        </Modal>
+      )}
     </Card>
   );
 }
@@ -304,11 +355,10 @@ function AuditCard() {
 export function SettingsView() {
   const app = useApp();
   const t = app.t;
-  const [tab, setTab] = useState<Tab>((app.params.tab as Tab) || 'general');
+  const [tab, setTab] = useState<Tab>(TABS.some((x) => x.id === app.params.tab) ? (app.params.tab as Tab) : 'general');
   const [draft, setDraft] = useState<GeneratorSettings>(app.settings);
   const [storage, reloadStorage] = useLoad<StorageInfo | null>(() => api.settings.storage(), [], null);
   const [info] = useLoad<SystemInfo | null>(() => api.system.info(), [], null);
-  const [update, setUpdate] = useState<{ folder: string; current: string; found: null | { file: string; version: string } } | null>(null);
   const set = (patch: Partial<GeneratorSettings>) => setDraft({ ...draft, ...patch });
   const dirty = JSON.stringify(draft) !== JSON.stringify(app.settings);
 
@@ -342,7 +392,7 @@ export function SettingsView() {
 
   return (
     <div className="page" data-testid="settings">
-      <PageHeader icon={SettingsIcon} title={t('Settings')} subtitle={t('Configure system, license, package, and application preferences')} />
+      <PageHeader icon={SettingsIcon} title={t('Settings')} subtitle={t('Application preferences, license and backup')} />
       <div className="settings-layout">
         <div className="settings-tabs">
           {TABS.map((x) => {
@@ -417,41 +467,14 @@ export function SettingsView() {
                   <Row icon={KeyRound} label={t('License Prefix')}>
                     <input className="input" value={draft.defaultPrefix} maxLength={10} onChange={(e) => set({ defaultPrefix: e.target.value.toUpperCase() })} />
                   </Row>
-                  <Row icon={FileText} label={t('Number Format')}>
-                    <input className="input mono" value={draft.defaultFormat} onChange={(e) => set({ defaultFormat: e.target.value.toUpperCase() })} />
-                  </Row>
-                  <Row icon={CalendarDays} label={t('Validity (days, 0 = permanent)')}>
-                    <input className="input" type="number" min={0} max={3650} value={draft.defaultValidityDays} onChange={(e) => set({ defaultValidityDays: Number(e.target.value) })} />
-                  </Row>
-                  <Row icon={Monitor} label={t('Device Binding')}>
-                    <Check checked={draft.defaultBindToDevice} onChange={(v) => set({ defaultBindToDevice: v })} label={t('Bind to Device (Recommended)')} />
-                  </Row>
-                  <Row icon={Database} label={t('Currency')}>
-                    <input className="input" value={draft.defaultCurrency} maxLength={8} onChange={(e) => set({ defaultCurrency: e.target.value.toUpperCase() })} />
-                  </Row>
                 </div>
-                <div className="small muted mt">{t('X = random character (at least 8). Characters 0, O, 1 and I are never used, so numbers are easy to type.')}</div>
               </Card>
               {app.can('keys') && <IssuerCard />}
+              {app.can('keys') && <OrganizationKeyCard />}
             </>
           )}
-          {tab === 'package' && (
-            <Card title={t('Package (.pau)')} icon={Package}>
-              <div className="settings-grid">
-                <Row icon={FolderOpen} label={t('Package Folder')}>
-                  <FolderInput value={draft.packageDir} onChange={(v) => set({ packageDir: v })} which="packageDir" />
-                </Row>
-                <Row icon={Package} label={t('Copies')}>
-                  <Check checked={draft.copyPackages} onChange={(v) => set({ copyPackages: v })} label={t('Keep a copy of imported packages (for verification and distribution)')} />
-                </Row>
-                <Row icon={HardDrive} label={t('Storage quota (GB)')}>
-                  <input className="input" type="number" min={1} value={draft.storageQuotaGb} onChange={(e) => set({ storageQuotaGb: Number(e.target.value) })} />
-                </Row>
-              </div>
-            </Card>
-          )}
           {tab === 'database' && info && (
-            <Card title={t('Database')} icon={Database}>
+            <Card title={t('Backup')} icon={Database}>
               <div className="kv wide">
                 <div>{t('Database')}</div>
                 <div>SQLite ({t('Local')})</div>
@@ -500,49 +523,6 @@ export function SettingsView() {
               <div className="small muted mt">{t('Automatic backups can be restored only on this Windows account; portable backups anywhere with their password.')}</div>
             </Card>
           )}
-          {tab === 'storage' && storage && (
-            <Card title={t('Storage')} icon={FolderOpen}>
-              <div className="kv wide">
-                <div>{t('Data Location')}</div>
-                <div className="mono small">{storage.dataDir}</div>
-                <div>{t('Database size')}</div>
-                <div>{formatBytes(storage.databaseBytes)}</div>
-                <div>{t('Package Folder')}</div>
-                <div className="mono small">{storage.packageDir}</div>
-                <div>{t('Packages')}</div>
-                <div>
-                  {formatBytes(storage.packageBytes)} / {formatBytes(storage.quotaBytes)}
-                </div>
-                <div>{t('Backup Location')}</div>
-                <div className="mono small">{storage.backupDir}</div>
-                <div>{t('Free disk space')}</div>
-                <div>{storage.diskFree === null ? '-' : formatBytes(storage.diskFree)}</div>
-              </div>
-              <div className="row wrap mt" style={{ gap: 8 }}>
-                <button className="btn" onClick={() => app.run(() => api.settings.openFolder('data'))}>
-                  <FolderOpen size={16} /> {t('Open data folder')}
-                </button>
-                <button className="btn" onClick={() => app.run(() => api.settings.openFolder('packages'))}>
-                  <FolderOpen size={16} /> {t('Open package folder')}
-                </button>
-                <button className="btn" onClick={() => app.run(() => api.settings.openFolder('backup'))}>
-                  <FolderOpen size={16} /> {t('Open backup folder')}
-                </button>
-              </div>
-            </Card>
-          )}
-          {tab === 'devices' && (
-            <Card title={t('Devices')} icon={Monitor}>
-              <div className="settings-grid">
-                <Row icon={Monitor} label={t('Devices per student')}>
-                  <input className="input" type="number" min={1} max={20} value={draft.maxDevicesPerStudent} onChange={(e) => set({ maxDevicesPerStudent: Number(e.target.value) })} />
-                </Row>
-              </div>
-              <div className="small muted mt">
-                {t('Device IDs (HW-...) come from the Learning Browsers: they are derived from the Windows or Android installation and reveal no hardware serial numbers.')}
-              </div>
-            </Card>
-          )}
           {tab === 'system' && (
             <>
               {app.can('users') && <UsersCard />}
@@ -561,32 +541,6 @@ export function SettingsView() {
               </Card>
               <AuditCard />
             </>
-          )}
-          {tab === 'update' && (
-            <Card title={t('Local Update')} icon={RefreshCw}>
-              <div className="settings-grid">
-                <Row icon={FolderOpen} label={t('Update folder')}>
-                  <FolderInput value={draft.updateDir} onChange={(v) => set({ updateDir: v })} which="updateDir" />
-                </Row>
-              </div>
-              <div className="small muted mt">{t('Copy a newer installer ("QR License Number Generator Setup x.y.z.exe") into this folder, e.g. from a USB stick. No internet connection is used.')}</div>
-              <div className="row mt" style={{ gap: 8 }}>
-                <button className="btn" onClick={() => app.run(() => api.settings.checkUpdate()).then((r) => r && setUpdate(r))}>
-                  <RefreshCw size={16} /> {t('Check Local Update')}
-                </button>
-                {update && update.found && (
-                  <button className="btn primary" onClick={() => app.run(() => api.settings.installUpdate((update.found as { file: string }).file))}>
-                    <Download size={16} /> {t('Install version {v}', { v: update.found.version })}
-                  </button>
-                )}
-              </div>
-              {update && (
-                <div className={'alert ' + (update.found ? 'success' : 'info') + ' mt small'}>
-                  {update.found ? <CheckCircle2 size={18} /> : <AlertTriangle size={18} />}
-                  <div>{update.found ? t('Version {v} is available.', { v: update.found.version }) : t('No newer version found (installed: {v}).', { v: update.current })}</div>
-                </div>
-              )}
-            </Card>
           )}
         </div>
       </div>

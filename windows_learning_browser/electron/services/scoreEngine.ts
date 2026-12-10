@@ -3,14 +3,16 @@
  *
  * Every student starts at INITIAL_LEARNING_SCORE (500) the first time they
  * start learning. Afterwards the score changes only through events whose
- * points come from the configurable ScoreRules (Settings > Learning):
- * completing a section, answering a practice question, passing or failing an
- * examination. Events are stored with the running balance, clamped to the
- * configured range, so the history explains every change. Rule changes apply
- * to future events only and are audit-logged.
+ * points come from the fixed ScoreRules (shared/browser.ts): completing a
+ * section, answering a practice question, passing or failing an examination,
+ * and score codes from the QR License Number Generator ('adjust'). Events are
+ * stored with the running balance, clamped to -100..1000, so the history
+ * explains every change. Below 0 the student cannot study until a score code
+ * adds points (requireCanStudy).
  */
 import { INITIAL_LEARNING_SCORE, ScoreEvent, ScoreEventKind, ScoreRules } from '../../shared/browser';
-import { newId, nowIso } from '../util/common';
+import { SCORE_MIN_TO_STUDY } from '../../shared/license';
+import { newId, nowIso, UserError } from '../util/common';
 import { Ctx } from './context';
 import { recordChange } from './syncOutbox';
 
@@ -62,6 +64,17 @@ export class ScoreEngine {
   current(studentId: string): number {
     const l = this.last(studentId);
     return l ? l.balance : INITIAL_LEARNING_SCORE;
+  }
+
+  /** True while the learning score is 0 or less: the student cannot study until a score code adds points. */
+  isBlocked(studentId: string): boolean {
+    return this.current(studentId) < SCORE_MIN_TO_STUDY;
+  }
+
+  /** Refuses studying (sections, practice, assessments) while the score is 0 or less. */
+  requireCanStudy(studentId: string): void {
+    if (this.isBlocked(studentId))
+      throw new UserError('Your learning score is 0 or less, so studying is locked. Give your device ID (' + this.ctx.machineId + ') to your teacher or the license administrator and enter the score code you receive.');
   }
 
   hasStarted(studentId: string): boolean {

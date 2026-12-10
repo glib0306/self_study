@@ -53,6 +53,7 @@ public final class LearningPage extends Page {
     protected void build(LinearLayout root) {
         root.addView(header("Learning", R.drawable.ic_monitor_play, action(R.drawable.ic_clipboard_check, "Assessments", v -> main().show("assessments", null))));
         final LinearLayout b = scrollBody(root);
+        if (scoreLock(b)) return;
         // The course is decrypted the first time it is opened: a spinner until the outline is there.
         asyncLoading(b, () -> {
             Outline o = new Outline();

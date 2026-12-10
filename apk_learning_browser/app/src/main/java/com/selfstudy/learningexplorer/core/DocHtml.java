@@ -3,6 +3,8 @@ package com.selfstudy.learningexplorer.core;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.util.Arrays;
+import java.util.List;
 import java.util.regex.Pattern;
 
 /**
@@ -14,6 +16,10 @@ import java.util.regex.Pattern;
  * left as LaTeX for KaTeX (bundled in the app) to render.
  */
 public final class DocHtml {
+    /** Quote box colours and shapes the Problem Editor offers (assets/reader/reader.css). */
+    private static final List<String> BOX_TONES = Arrays.asList("blue", "green", "amber", "red", "purple", "gray");
+    private static final List<String> BOX_SHAPES = Arrays.asList("bar", "box", "rounded", "outline");
+
     private static final Pattern SAFE_COLOR = Pattern.compile("^(#[0-9a-fA-F]{3,8}|rgba?\\([\\d\\s.,%]+\\)|[a-zA-Z]{3,20})$");
     private static final Pattern SAFE_FONT = Pattern.compile("^[\\w\\s,'\"-]{1,80}$");
     private static final Pattern SAFE_SIZE = Pattern.compile("^\\d{1,3}(\\.\\d+)?(px|pt|em|rem|%)$");
@@ -121,7 +127,11 @@ public final class DocHtml {
                 b.append("</li>");
                 break;
             case "blockquote":
-                b.append("<blockquote>");
+                // Quote box colour and shape from the Problem Editor (unknown names are ignored).
+                b.append("<blockquote");
+                if (BOX_TONES.contains(a.optString("tone"))) b.append(" data-tone=\"").append(a.optString("tone")).append('"');
+                if (BOX_SHAPES.contains(a.optString("shape"))) b.append(" data-shape=\"").append(a.optString("shape")).append('"');
+                b.append('>');
                 kids(n, b);
                 b.append("</blockquote>");
                 break;

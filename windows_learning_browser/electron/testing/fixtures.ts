@@ -9,6 +9,7 @@ import * as zlib from 'zlib';
 import { Assessment, Asset, Question, RichDoc } from '../../shared/domain';
 import { aadFor, PAU_ENTRIES, PauCourseDocument, PauEntryInfo, PauHeader } from '../../shared/pau';
 import { StatusFile, StatusFileBody, StatusFileEntry, STATUS_FILE_FORMAT, STATUS_FILE_VERSION } from '../../shared/syncfile';
+import { CATALOG_FORMAT, CATALOG_FORMAT_VERSION, CatalogBody, CatalogFile, makeCatalogFile } from '../../shared/catalog';
 import { base64url, newId } from '../util/common';
 import { encryptBuffer, issueDelegatedLicenseToken, issueIssuerCertificate, issueLicenseToken, LicenseTokenInput, newContentKey, sha256Hex, sign, writeContainer } from '../services/pauCrypto';
 
@@ -28,6 +29,7 @@ export function makePublisher(): Publisher {
 export interface BuiltPackage {
   file: string;
   header: PauHeader;
+  headerBytes: Buffer;
   cek: Buffer;
 }
 
@@ -59,7 +61,7 @@ export async function writePackage(file: string, doc: PauCourseDocument, version
   };
   const headerBytes = Buffer.from(JSON.stringify(header, null, 2), 'utf8');
   await writeContainer(file, [{ path: PAU_ENTRIES.header, data: headerBytes }, { path: PAU_ENTRIES.signature, data: sign(headerBytes, publisher.privateKey) }].concat(data));
-  return { file, header, cek };
+  return { file, header, headerBytes, cek };
 }
 
 /**
@@ -127,6 +129,45 @@ export function makeIssuer(publisher: Publisher, opts: { validFrom?: string; val
     publisher.privateKey
   );
   return { privateKey, publicDer, certificate };
+}
+
+/** A QR License Number Generator that signs its own certificate (no link with the Problem Editor). */
+export function makeSelfIssuer(name = 'QR License Number Generator'): Issuer & { fingerprint: string } {
+  const { privateKey, publicKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
+  const publicDer = publicKey.export({ format: 'der', type: 'spki' }) as Buffer;
+  const fingerprint = sha256Hex(publicDer);
+  const certificate = issueIssuerCertificate(
+    { v: 1, id: newId(), iss: fingerprint, key: publicDer.toString('base64'), name, nb: new Date(Date.now() - 60000).toISOString(), na: null, c: null },
+    privateKey
+  );
+  return { privateKey, publicDer, certificate, fingerprint };
+}
+
+/** A course list (.pcs) as the generator's Courses page exports it (shared/catalog.ts). */
+export function makeCatalog(issuer: Issuer & { fingerprint: string }, pkgs: Array<{ pkg: BuiltPackage; fileName: string; price: number | null; code: string }>, name = 'QR License Number Generator'): CatalogFile {
+  const body = {
+    format: CATALOG_FORMAT,
+    formatVersion: CATALOG_FORMAT_VERSION,
+    issuerName: name,
+    issuerKey: issuer.publicDer.toString('base64'),
+    issuerFingerprint: issuer.fingerprint,
+    createdAt: new Date().toISOString(),
+    courses: pkgs.map((x) => ({
+      packageId: x.pkg.header.packageId,
+      courseId: x.pkg.header.course.id,
+      title: x.pkg.header.course.title,
+      code: x.code,
+      version: x.pkg.header.course.version,
+      versionLabel: '1.0.0',
+      fileName: x.fileName,
+      size: 0,
+      headerSha256: sha256Hex(x.pkg.headerBytes),
+      publisherFingerprint: x.pkg.header.publisher.keyFingerprint,
+      price: x.price,
+      currency: 'USD'
+    }))
+  } as CatalogBody;
+  return makeCatalogFile(body, (bytes) => sign(bytes, issuer.privateKey));
 }
 
 /** An SLSP2 license issued by a generator. */

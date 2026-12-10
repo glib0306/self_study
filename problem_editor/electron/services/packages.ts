@@ -10,6 +10,13 @@ import * as path from 'path';
 import { Readable } from 'stream';
 import * as zlib from 'zlib';
 import { createHash } from 'crypto';
+import { PRODUCT_ESCROW_FINGERPRINT, PRODUCT_ESCROW_PUBLIC_KEY } from './productKey';
+
+export interface OrganizationKeyInfo {
+  name: string;
+  fingerprint: string;
+  importedAt: string;
+}
 import {
   Assessment,
   AssessmentCategory,
@@ -35,7 +42,7 @@ import {
   PauHeader,
   PauKeyEscrow
 } from '../../shared/pau';
-import { IssuerCertificate, IssuerCertificateFile, IssuerLinkRequest } from '../../shared/license';
+import { IssuerCertificate, IssuerCertificateFile, IssuerLinkRequest, LICENSE_FORMAT_VERSION_DEVICE_KEY, licenseNeedsNumber } from '../../shared/license';
 import { validateQuestion } from '../../shared/validation';
 import { newId, nowIso, parseJson, requireBool, requireId, requireIds, requireObject, requireOneOf, requireText, safeFileName, UserError } from '../util/common';
 import { AssessmentService } from './assessments';
@@ -57,8 +64,17 @@ import {
   sign,
   verify,
   writeContainer,
-  issueIssuerCertificate
+  expandLicenseToken,
+  issueIssuerCertificate,
+  parseAnyLicenseToken,
+  unwrapLicenseKey
 } from './pauCrypto';
+
+/** License files accepted when importing a package from another installation. */
+const LICENSE_IMAGE_EXTENSIONS = ['png', 'jpg', 'jpeg', 'bmp', 'gif'];
+const LICENSE_TEXT_EXTENSIONS = ['txt', 'slsp', 'lic'];
+/** SLSP2 (QR License Generator, five parts) first, SLSP3 = the compact QR form of either, so its longer token is not cut to an SLSP1-like prefix. */
+const LICENSE_TOKEN_PATTERN = /SLSP2(?:\.[A-Za-z0-9_-]+){4}|SLSP1\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+|SLSP3\.[0-9]+/;
 import { QuestionService } from './questions';
 import { collectAssetIds } from './sanitize';
 
@@ -165,7 +181,8 @@ export class PackageService {
     private assessments: AssessmentService,
     private media: MediaService,
     private keys: KeyStore,
-    private settings: () => { verifyAfterBuild: boolean; compression: 'none' | 'normal' | 'maximum' }
+    private settings: () => { verifyAfterBuild: boolean; compression: 'none' | 'normal' | 'maximum' },
+    private decodeQrImage: (file: string) => string | null = () => null
   ) {}
 
   /* ---------------- snapshot ---------------- */
@@ -297,11 +314,6 @@ export class PackageService {
     );
     if (existing && (existing.status === 'published' || existing.licenses > 0))
       throw new UserError('Version ' + options.versionLabel + ' was already published or licensed. Increase the package version.');
-    let escrowKey: Buffer | null = null;
-    if (options.authMode === 'license_server') {
-      escrowKey = this.licenseServerKeyDer();
-      if (!escrowKey) throw new UserError('Import the license server public key in Settings > Licensing & QR first.');
-    }
 
     // 1. Collect data
     progress({ step: 1, label: 'Collecting course data', percent: 5, done: false });
@@ -370,6 +382,7 @@ export class PackageService {
         course: { id: course.id, title: course.title, version },
         encryption: { algorithm: PAU_CIPHER, keyId },
         publisher: { algorithm: PAU_SIGNATURE_ALGORITHM, keyFingerprint: publisher.fingerprint, publicKey: publisher.publicKeyDer.toString('base64') },
+        escrow: this.escrowFor(cek),
         entries
       };
       const headerBytes = Buffer.from(JSON.stringify(header, null, 2), 'utf8');
@@ -396,11 +409,6 @@ export class PackageService {
         verified = true;
       }
 
-      let escrowPath = '';
-      if (escrowKey) {
-        escrowPath = target.replace(/\.pau$/, PAU_KEY_EXTENSION);
-        this.writeEscrow(escrowPath, escrowKey, header, headerBytes, cek);
-      }
 
       const counts = this.countsOf(doc);
       const fileSha = await sha256OfFile(target);
@@ -435,12 +443,73 @@ export class PackageService {
         this.courses.update(course.id, options.publish ? { status: 'published', versionLabel: options.versionLabel } : { versionLabel: options.versionLabel });
         if (options.publish) this.ctx.db.run('UPDATE courses SET published_at = :at WHERE id = :id', { at: nowIso(), id: course.id });
       });
-      audit(this.ctx, options.publish ? 'publish' : 'build', 'package', packageId, fileName + (escrowPath ? ' + key escrow' : ''));
+      audit(this.ctx, options.publish ? 'publish' : 'build', 'package', packageId, fileName);
       progress({ step: 4, label: 'Package ready', percent: 100, done: true });
       return this.get(packageId);
     } finally {
       removeDir(tmp);
     }
+  }
+
+  /* ---------------- organisation escrow key (optional) ---------------- */
+  // Without it, packages carry their content key for the built-in product key
+  // and any QR License Number Generator can import them. With it, the content
+  // key is wrapped only for the organisation key exported by the licensing
+  // office's generator (.slsporg), so extracting the product key from one
+  // generator no longer opens these packages.
+
+  organizationKey(): OrganizationKeyInfo | null {
+    const raw = this.ctx.db.scalar("SELECT value FROM settings WHERE key = 'organizationEscrowKey'");
+    const k = raw ? parseJson<OrganizationKeyInfo & { publicKey: string } | null>(String(raw), null) : null;
+    return k ? { name: k.name, fingerprint: k.fingerprint, importedAt: k.importedAt } : null;
+  }
+
+  private organizationKeyDer(): Buffer | null {
+    const raw = this.ctx.db.scalar("SELECT value FROM settings WHERE key = 'organizationEscrowKey'");
+    const k = raw ? parseJson<{ publicKey: string; fingerprint: string } | null>(String(raw), null) : null;
+    if (!k) return null;
+    const der = Buffer.from(k.publicKey, 'base64');
+    if (fingerprintOf(der) !== k.fingerprint) throw new UserError('The stored organisation key is damaged: import it again in Settings > Organisation key.');
+    return der;
+  }
+
+  /** Reads an organisation key file (.slsporg) exported by the QR License Number Generator. */
+  importOrganizationKey(file: string): OrganizationKeyInfo {
+    if (fs.statSync(file).size > 64 * 1024) throw new UserError('This is not an organisation key file (.slsporg).');
+    const f = parseJson<{ format?: string; formatVersion?: number; name?: string; publicKey?: string; fingerprint?: string } | null>(fs.readFileSync(file, 'utf8'), null);
+    if (!f || f.format !== 'slsp-organization-key' || f.formatVersion !== 1 || typeof f.publicKey !== 'string') throw new UserError('This is not an organisation key file (.slsporg).');
+    const der = Buffer.from(f.publicKey, 'base64');
+    let key;
+    try {
+      key = createPublicKey({ key: der, format: 'der', type: 'spki' });
+    } catch (e) {
+      throw new UserError('The organisation key file is damaged.');
+    }
+    if (key.asymmetricKeyType !== 'rsa' || ((key as unknown as { asymmetricKeyDetails?: { modulusLength?: number } }).asymmetricKeyDetails || { modulusLength: 3072 }).modulusLength! < 2048)
+      throw new UserError('The organisation key must be an RSA key of at least 2048 bits.');
+    const fingerprint = fingerprintOf(der);
+    if (f.fingerprint && f.fingerprint !== fingerprint) throw new UserError('The organisation key file is damaged.');
+    if (fingerprint === PRODUCT_ESCROW_FINGERPRINT) throw new UserError('This is the built-in product key, not an organisation key.');
+    const info: OrganizationKeyInfo = { name: String(f.name || 'Organisation').slice(0, 80), fingerprint, importedAt: nowIso() };
+    this.ctx.db.run("INSERT OR REPLACE INTO settings (key, value) VALUES ('organizationEscrowKey', :v)", { v: JSON.stringify(Object.assign({ publicKey: der.toString('base64') }, info)) });
+    audit(this.ctx, 'import', 'organization_key', null, info.name + ' ' + fingerprint.slice(0, 16));
+    return info;
+  }
+
+  removeOrganizationKey(): void {
+    this.ctx.db.run("DELETE FROM settings WHERE key = 'organizationEscrowKey'");
+    audit(this.ctx, 'delete', 'organization_key', null, 'packages use the product key again');
+  }
+
+  /** Recipient of the content key in new packages: the organisation key when set, else the product key. */
+  private escrowFor(cek: Buffer): NonNullable<PauHeader['escrow']> {
+    const org = this.organizationKeyDer();
+    const key = org ? createPublicKey({ key: org, format: 'der', type: 'spki' }) : createPublicKey(PRODUCT_ESCROW_PUBLIC_KEY);
+    return {
+      algorithm: PAU_KEY_WRAP_ALGORITHM,
+      recipientFingerprint: org ? fingerprintOf(org) : PRODUCT_ESCROW_FINGERPRINT,
+      wrappedKey: publicEncrypt({ key, padding: cryptoConstants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' }, cek).toString('base64')
+    };
   }
 
   /* ---------------- license server key escrow ---------------- */
@@ -460,23 +529,17 @@ export class PackageService {
     return der ? fingerprintOf(der) : null;
   }
 
-  async importLicenseServerKey(): Promise<string | null> {
-    const files = await this.ctx.dialogs.openFiles({ title: 'License server public key', filters: [{ name: 'PEM public key', extensions: ['pem', 'pub'] }], multiple: false });
-    if (files.length === 0) return null;
-    return this.setLicenseServerKey(fs.readFileSync(files[0], 'utf8'));
-  }
-
   /** Stores the RSA public key used for .paukey key escrow. */
   private setLicenseServerKey(pem: string): string {
     let key;
     try {
       key = createPublicKey(pem);
     } catch (e) {
-      throw new UserError('The file does not contain a PEM public key.');
+      throw new UserError('The link request does not contain a valid generator key. Save a new link request in the generator.');
     }
-    if (key.asymmetricKeyType !== 'rsa') throw new UserError('The license server key must be an RSA public key (2048 bits or more).');
+    if (key.asymmetricKeyType !== 'rsa') throw new UserError("The link request does not contain the generator's RSA key. Save a new link request in the generator.");
     const der = key.export({ type: 'spki', format: 'der' }) as Buffer;
-    if (der.length < 290) throw new UserError('The RSA key is too small; use at least 2048 bits.');
+    if (der.length < 290) throw new UserError('The generator key in the link request is too small (RSA 2048 bits or more).');
     fs.mkdirSync(path.dirname(this.licenseServerKeyFile()), { recursive: true });
     fs.writeFileSync(this.licenseServerKeyFile(), key.export({ type: 'spki', format: 'pem' }) as string, 'utf8');
     audit(this.ctx, 'import', 'license_server_key', null, fingerprintOf(der));
@@ -534,6 +597,38 @@ export class PackageService {
     fs.writeFileSync(target, JSON.stringify(file, null, 2), 'utf8');
     audit(this.ctx, 'link_generator', 'issuer_certificate', cert.id, name + ' (issuer ' + fingerprintOf(issuerDer).slice(0, 16) + ')');
     return { file: target, certificateId: cert.id, name, validUntil };
+  }
+
+  /**
+   * Writes the .paukey of an already built package for the linked generator, so a
+   * package built in the "QR code (offline)" mode (or before the generator was
+   * linked) can be used there without a rebuild. The file goes next to the .pau.
+   */
+  async writeKeyFile(id: unknown): Promise<string> {
+    const record = this.get(id);
+    const escrowKey = this.licenseServerKeyDer();
+    if (!escrowKey) throw new UserError("Link the QR License Number Generator first: Settings > Licensing & QR > Link generator... with the generator's link request (.slspreq).");
+    if (!fs.existsSync(record.filePath)) throw new UserError('The package file is missing: ' + record.filePath);
+    const reader = await ContainerReader.open(record.filePath);
+    let target: string;
+    try {
+      const headerBytes = await reader.read(PAU_ENTRIES.header, 16 * 1024 * 1024);
+      const header = JSON.parse(headerBytes.toString('utf8')) as PauHeader;
+      if (header.packageId !== record.id) throw new UserError('The package file does not belong to this package record.');
+      const cek = this.keyFor(header.encryption.keyId);
+      if (!cek) throw new UserError('The content key of this package is not on this computer. Build the package again in the "License server" mode.');
+      target = record.filePath.replace(/\.pau$/i, '') + PAU_KEY_EXTENSION;
+      try {
+        this.writeEscrow(target, escrowKey, header, headerBytes, cek);
+      } finally {
+        cek.fill(0);
+      }
+    } finally {
+      reader.close();
+    }
+    this.ctx.db.run("UPDATE packages SET auth_mode = 'license_server' WHERE id = :id", { id: record.id });
+    audit(this.ctx, 'export', 'package_key', record.id, path.basename(target) + ' for generator ' + fingerprintOf(escrowKey).slice(0, 16));
+    return target;
   }
 
   private writeEscrow(file: string, serverKeyDer: Buffer, header: PauHeader, headerBytes: Buffer, cek: Buffer): void {
@@ -699,7 +794,10 @@ export class PackageService {
 
   /* ---------------- import ---------------- */
 
-  /** Opens a .pau built by this installation, or a .slspcourse project, as a new course copy. */
+  /**
+   * Opens a .pau, or a .slspcourse project, as a new course copy. A .pau built
+   * by another installation is opened with one of its licenses (see importPau).
+   */
   async importDialog(): Promise<{ courseId: string; title: string } | null> {
     const files = await this.ctx.dialogs.openFiles({
       title: 'Import course',
@@ -710,38 +808,153 @@ export class PackageService {
     return /\.slspcourse$/i.test(files[0]) ? this.importProject(files[0]) : this.importPau(files[0]);
   }
 
-  private async importPau(file: string): Promise<{ courseId: string; title: string }> {
-    const report = await this.verifyFile(file);
+  private async importPau(file: string): Promise<{ courseId: string; title: string } | null> {
+    let report = await this.verifyFile(file);
+    let cek: Buffer | null = null;
     if (!report.ok) {
-      const failed = report.checks.filter((c) => !c.ok)[0];
+      const failed = report.checks.filter((c) => !c.ok);
       const signatureOk = report.checks.some((c) => c.label === 'Publisher signature' && c.ok);
-      if (failed && failed.label === 'Trusted publisher' && signatureOk)
-        throw new UserError(
-          'This package was created by a different Problem Editor installation (another publisher key), so it cannot be opened for editing here. ' +
-            'To view it, open it in the Learning Explorer with its license.'
-        );
-      throw new UserError('The package failed verification: ' + (failed ? failed.label + ' - ' + failed.detail : ''));
+      // Signed correctly, but by another installation's publisher key: its content key comes from a license.
+      if (!(signatureOk && failed.length === 1 && failed[0].label === 'Trusted publisher'))
+        throw new UserError('The package failed verification: ' + (failed.length ? failed[0].label + ' - ' + failed[0].detail : ''));
+      cek = await this.foreignContentKey(file);
+      if (!cek) return null;
+      // Full check again, now decrypting every entry with the key from the license.
+      report = await this.verifyFile(file, cek);
+      const broken = report.checks.filter((c) => !c.ok && c.label !== 'Trusted publisher')[0];
+      if (broken) throw new UserError('The package failed verification: ' + broken.label + ' - ' + broken.detail);
     }
     const reader = await ContainerReader.open(file);
     const tmp = makeTempDir();
     try {
       const header = JSON.parse((await reader.read(PAU_ENTRIES.header)).toString('utf8')) as PauHeader;
-      const cek = this.keyFor(header.encryption.keyId);
+      if (!cek) cek = this.keyFor(header.encryption.keyId);
       if (!cek) throw new UserError('This package was not built by this installation, so its content key is not available here.');
+      const key = cek;
       const courseEntry = header.entries.filter((e) => e.kind === 'course')[0];
-      const plain = zlib.inflateRawSync(decryptBuffer(await reader.read(courseEntry.path), cek, aadFor(header.course.id, header.course.version, courseEntry.path)));
+      const plain = zlib.inflateRawSync(decryptBuffer(await reader.read(courseEntry.path), key, aadFor(header.course.id, header.course.version, courseEntry.path)));
       const doc = JSON.parse(plain.toString('utf8')) as PauCourseDocument;
-      return await this.importSnapshot(doc, async (asset) => {
+      const result = await this.importSnapshot(doc, async (asset) => {
         const entry = header.entries.filter((e) => e.assetId === asset.id)[0];
         if (!entry) return null;
         const out = path.join(tmp, asset.id);
-        await decryptStream(await reader.stream(entry.path), cek, aadFor(header.course.id, header.course.version, entry.path), entry.compression === 'deflate', fs.createWriteStream(out));
+        await decryptStream(await reader.stream(entry.path), key, aadFor(header.course.id, header.course.version, entry.path), entry.compression === 'deflate', fs.createWriteStream(out));
         return out;
       });
+      if (header.publisher.keyFingerprint !== this.keys.publisherFingerprint())
+        audit(this.ctx, 'import_foreign', 'course', result.courseId, path.basename(file) + ' (publisher ' + header.publisher.keyFingerprint.slice(0, 16) + ')');
+      else this.registerOwnPackage(file, header, doc, result.courseId);
+      return result;
     } finally {
       reader.close();
       removeDir(tmp);
     }
+  }
+
+  /**
+   * A package this editor built, imported back (for example after its course was
+   * deleted): it is listed again under the imported course, so that licenses can
+   * be issued for this very file, the one students already installed. Licenses
+   * of a newly built package would not open it: a license names one package.
+   * The file is copied into the packages folder; it is marked published, so the
+   * same version cannot be rebuilt over it.
+   */
+  private registerOwnPackage(file: string, header: PauHeader, doc: PauCourseDocument, courseId: string): void {
+    if (this.ctx.db.scalar('SELECT 1 FROM packages WHERE id = :id', { id: header.packageId })) return;
+    // The content key stays in course_keys (with the package's own course ID, which licenses carry).
+    if (!this.ctx.db.scalar('SELECT 1 FROM course_keys WHERE key_id = :k', { k: header.encryption.keyId })) return;
+    const outDir = this.ctx.paths.packages;
+    fs.mkdirSync(outDir, { recursive: true });
+    let target = path.join(outDir, path.basename(file));
+    if (path.resolve(target).toLowerCase() !== path.resolve(file).toLowerCase()) {
+      if (fs.existsSync(target)) target = path.join(outDir, path.basename(file, PAU_EXTENSION) + '_' + header.packageId.slice(0, 8) + PAU_EXTENSION);
+      fs.copyFileSync(file, target);
+    }
+    const stat = fs.statSync(target);
+    const sha = createHash('sha256').update(fs.readFileSync(target)).digest('hex');
+    this.ctx.db.tx(() => {
+      this.ctx.db.run(
+        'INSERT INTO packages (id, course_id, version_label, file_path, size, sha256, key_id, auth_mode, status, counts, verified, built_at, built_by) ' +
+          "VALUES (:id, :c, :v, :f, :s, :h, :k, 'qr_offline', 'published', :counts, 1, :at, :by)",
+        {
+          id: header.packageId,
+          c: courseId,
+          v: doc.course.versionLabel || '1.0.0',
+          f: target,
+          s: stat.size,
+          h: sha,
+          k: header.encryption.keyId,
+          counts: JSON.stringify(this.countsOf(doc)),
+          at: header.createdAt || nowIso(),
+          by: currentUsername(this.ctx)
+        }
+      );
+      this.ctx.db.run('UPDATE course_keys SET package_id = :p WHERE key_id = :k', { p: header.packageId, k: header.encryption.keyId });
+      this.courses.update(courseId, { status: 'published', versionLabel: doc.course.versionLabel || '1.0.0' });
+    });
+    audit(this.ctx, 'import_package', 'package', header.packageId, path.basename(file));
+  }
+
+  /**
+   * The content key of a package signed by another installation, taken from one
+   * of its licenses (QR image or license text). The license must be signed by
+   * the package's own publisher (directly, or by a QR License Generator that
+   * publisher certified) and be for this very course and content key. Only
+   * any-device licenses carry a key that can be opened here: a device-bound
+   * license is encrypted for one Learning Explorer installation.
+   * Returns null when the author cancels the file dialog.
+   */
+  private async foreignContentKey(file: string): Promise<Buffer | null> {
+    const reader = await ContainerReader.open(file);
+    let header: PauHeader;
+    try {
+      header = JSON.parse((await reader.read(PAU_ENTRIES.header, 16 * 1024 * 1024)).toString('utf8')) as PauHeader;
+    } finally {
+      reader.close();
+    }
+    const files = await this.ctx.dialogs.openFiles({
+      title: 'This course was built by another Problem Editor: open one of its licenses',
+      filters: [
+        { name: 'License QR image or license file', extensions: LICENSE_IMAGE_EXTENSIONS.concat(LICENSE_TEXT_EXTENSIONS) },
+        { name: 'License QR image', extensions: LICENSE_IMAGE_EXTENSIONS },
+        { name: 'License file', extensions: LICENSE_TEXT_EXTENSIONS }
+      ],
+      multiple: false
+    });
+    if (files.length === 0) return null;
+    const token = this.readLicenseToken(files[0]);
+    const publisherDer = Buffer.from(header.publisher.publicKey, 'base64');
+    if (fingerprintOf(publisherDer) !== header.publisher.keyFingerprint) throw new UserError('The package publisher key is damaged.');
+    const parsed = parseAnyLicenseToken(token, [{ fingerprint: header.publisher.keyFingerprint, der: publisherDer }]);
+    const payload = parsed.payload;
+    if (payload.c !== header.course.id || payload.k !== header.encryption.keyId)
+      throw new UserError('This license belongs to another course or another version of it. Choose a license issued for "' + header.course.title + '".');
+    if (payload.v === LICENSE_FORMAT_VERSION_DEVICE_KEY)
+      throw new UserError('This license is bound to one Learning Explorer device, so its key can only be opened there. Use a license issued for any device.');
+    if (licenseNeedsNumber(payload))
+      throw new UserError('This older license needs its license number and cannot be used here. Use a QR-only license issued for any device.');
+    try {
+      return unwrapLicenseKey(payload);
+    } catch (e) {
+      throw new UserError('The content key in this license could not be opened.');
+    }
+  }
+
+  /** The license token in a QR image or a license text file. */
+  private readLicenseToken(file: string): string {
+    const ext = path.extname(file).slice(1).toLowerCase();
+    if (LICENSE_TEXT_EXTENSIONS.indexOf(ext) >= 0) {
+      if (fs.statSync(file).size > 1024 * 1024) throw new UserError('The file is too large.');
+      const m = LICENSE_TOKEN_PATTERN.exec(fs.readFileSync(file, 'utf8'));
+      if (!m) throw new UserError('The file does not contain a course license.');
+      return expandLicenseToken(m[0]);
+    }
+    const text = this.decodeQrImage(file);
+    if (!text) throw new UserError('No QR code was found in this image. Use a sharper image of the license.');
+    const m = LICENSE_TOKEN_PATTERN.exec(text);
+    if (!m) throw new UserError('This QR code is not a course license.');
+    // A compact SLSP3 QR is returned in its classic signed form.
+    return expandLicenseToken(m[0]);
   }
 
   async exportProject(courseId: unknown): Promise<string | null> {

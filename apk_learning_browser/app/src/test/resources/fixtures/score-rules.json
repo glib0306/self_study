@@ -1,6 +1,6 @@
 {
  "rules": {
-  "minScore": 0,
+  "minScore": -100,
   "maxScore": 1000,
   "sectionCompleted": 5,
   "practiceCorrect": 2,

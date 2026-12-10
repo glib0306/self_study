@@ -8,23 +8,18 @@
  * screen. Writes <folder>/self-test-report.json and exits 0 only if all passed.
  */
 import { BrowserWindow, nativeImage } from 'electron';
+import { constants as cryptoConstants, createHash, generateKeyPairSync, privateDecrypt } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { ApiHandlers } from './api';
 import { Ctx } from './services/context';
-import { generateKeyPairSync } from 'crypto';
+import { PAU_ENTRIES, PauHeader } from '../shared/pau';
 import { KeyStore } from './services/keyStore';
-import {
-  buildPurchaseRequest,
-  DeviceKeys,
-  generateDeviceKeys,
-  issueLicenseToken,
-  parseLicenseToken,
-  unwrapLicenseKey,
-  verifyIssuerCertificate,
-  writeContainer
-} from './services/pauCrypto';
+import { ContainerReader, writeContainer } from './services/pauCrypto';
 import { newId } from './util/common';
+import { AuthService, lockDuration } from './services/auth';
+import { DB_KEY_FILE, DB_MAGIC, isPlainSqlite } from './services/dbCodec';
+import { PRODUCT_ESCROW_FINGERPRINT } from './services/productKey';
 
 interface Step {
   name: string;
@@ -138,6 +133,38 @@ export async function runSelfTest(dir: string, win: BrowserWindow, ctx: Ctx, api
     api.auth.login('admin', 'Admin12345');
   });
   await step('Create course creator account', () => api.users.create('editor1', 'Editor One', 'course_creator', 'Editor12345'), (u) => u.role);
+  await step('Sign-in lockout survives a restart and is released by a password reset', () => {
+    const victim = api.users.create('locktest', 'Lock Test', 'course_creator', 'Locktest123');
+    api.auth.logout();
+    for (let i = 0; i < 5; i += 1) {
+      try {
+        api.auth.login('locktest', 'wrong-password' + i);
+      } catch (e) {
+        /* expected */
+      }
+    }
+    // A fresh AuthService behaves like the editor after a restart: no memory of the failures.
+    const restarted = new AuthService(ctx);
+    let message = '';
+    try {
+      restarted.login('locktest', 'Locktest123');
+    } catch (e) {
+      message = e instanceof Error ? e.message : String(e);
+    }
+    expect(/Too many failed attempts/.test(message), 'lock lost after restart: ' + (message || 'signed in'));
+    const until = String(ctx.db.scalar('SELECT locked_until FROM users WHERE id = :id', { id: victim.id }) || '');
+    const secs = (new Date(until).getTime() - Date.now()) / 1000;
+    expect(secs > 20 && secs <= 30, 'first lockout should be 30 s, is ' + secs);
+    restarted.logout();
+    api.auth.login('admin', 'Admin12345');
+    api.users.resetPassword(victim.id, 'Locktest456');
+    api.auth.logout();
+    api.auth.login('locktest', 'Locktest456');
+    expect(Number(ctx.db.scalar('SELECT lockouts FROM users WHERE id = :id', { id: victim.id })) === 0, 'lock counter not cleared');
+    api.auth.logout();
+    api.auth.login('admin', 'Admin12345');
+    expect(lockDuration(2) === 60000 && lockDuration(20) === 30 * 60 * 1000, 'lock doubling');
+  });
 
   const course = await step('Create course', () =>
     api.courses.create({ title: 'Computer Programming', code: 'CP001', description: 'A complete course for learning computer programming from basics to practical projects.' })
@@ -218,6 +245,8 @@ export async function runSelfTest(dir: string, win: BrowserWindow, ctx: Ctx, api
           { type: 'paragraph', content: [{ type: 'text', text: 'Mathematical formula:' }] },
           { type: 'mathBlock', attrs: { latex: 'x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}' } },
           { type: 'image', attrs: { assetId: image.id, alt: 'Mountain' } },
+          { type: 'blockquote', attrs: { tone: 'green', shape: 'rounded' }, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Tip: name variables after what they hold.' }] }] },
+          { type: 'blockquote', attrs: { tone: 'url(x)', shape: 'javascript' }, content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Unknown box style' }] }] },
           { type: 'paragraph', content: [{ type: 'text', text: 'Unsafe link', marks: [{ type: 'link', attrs: { href: 'javascript:alert(1)' } }] }] }
         ]
       }
@@ -227,6 +256,13 @@ export async function runSelfTest(dir: string, win: BrowserWindow, ctx: Ctx, api
     const s = api.sections.get(s22.id);
     expect(JSON.stringify(s.doc).indexOf('javascript:') < 0, 'javascript: link kept');
   });
+  await step('Quote boxes keep their colour and shape; unknown styles are dropped', () => {
+    const boxes = (api.sections.get(s22.id).doc.content || []).filter((n) => n.type === 'blockquote');
+    expect(boxes.length === 2, 'boxes ' + boxes.length);
+    expect(!!boxes[0].attrs && boxes[0].attrs.tone === 'green' && boxes[0].attrs.shape === 'rounded', 'style lost: ' + JSON.stringify(boxes[0].attrs));
+    expect(!boxes[1].attrs, 'unknown style kept: ' + JSON.stringify(boxes[1].attrs));
+    return 'green rounded kept';
+  }, (s) => s);
   await step('Save revision (version history)', () => api.sections.saveRevision(s22.id), (r) => (r ? 'saved' : 'unchanged'));
   await step('Attach code, media and ZIP materials', () => {
     api.media.linkToSection(code.id, s22.id);
@@ -320,216 +356,86 @@ export async function runSelfTest(dir: string, win: BrowserWindow, ctx: Ctx, api
     }, (r) => (r ? r.title : ''));
     await step('Build v1.1.0 draft', () => api.packages.build({ courseId: course.id, versionLabel: '1.1.0', authMode: 'qr_offline', includeMaterials: true, includeCodeAndZip: true, includeQuestions: true, sectionIds: null, compress: true, publish: false }));
 
-    // Learning Explorer installations: their device keys and signed purchase requests (SLSP-REQ2).
-    const deviceKeys: Record<string, DeviceKeys> = {};
-    const keysOf = (machine: string) => (deviceKeys[machine] = deviceKeys[machine] || generateDeviceKeys());
-    const request = (machine: string, packageId = pkg.id) =>
-      buildPurchaseRequest({ courseId: (course as { id: string }).id, packageId, machineId: machine, courseTitle: 'Computer Programming' }, keysOf(machine));
-    const failsWith = (fn: () => unknown, pattern: RegExp) => {
-      try {
-        fn();
-      } catch (e) {
-        expect(pattern.test(e instanceof Error ? e.message : String(e)), 'unexpected error: ' + String(e));
-        return;
-      }
-      throw new Error('was accepted (expected ' + pattern + ')');
-    };
-    const machines = ['HW-9C4A2E7B1D8F', 'HW-3F7D8C5E2A90', 'HW-A12E9F4C7B66', 'HW-6B3C1D9E8A77', 'HW-11AA22BB33CC'];
-    const licenses = await step('Generate machine-bound QR licenses from purchase requests', () =>
-      api.licenses.generate({ packageId: pkg.id, licenseType: 'machine_bound', quantity: 5, prefix: 'CP', validityDays: 0, requests: machines.map((m) => request(m)), buyerName: 'Test buyer', buyerContact: '', price: 49, currency: 'USD', notes: '' })
-    );
-    await step('Machine identifiers alone, unsigned, changed and other-package requests are refused', () => {
-      const gen = (requests: string[]) => api.licenses.generate({ packageId: pkg.id, licenseType: 'machine_bound', quantity: requests.length, prefix: 'CP', validityDays: 0, requests, buyerName: '', buyerContact: '', price: 0, currency: 'USD', notes: '' });
-      const before = api.licenses.stats().total;
-      failsWith(() => gen(['HW-9C4A2E7B1D8F']), /device ID alone/);
-      failsWith(() => gen(['SLSP-REQ1.' + Buffer.from(JSON.stringify({ v: 1, c: 'x', p: pkg.id, m: 'HW-9C4A2E7B1D8F' })).toString('base64').replace(/=+$/, '')]), /older Learning Explorer/);
-      const parts = request('HW-F0F0F0F0F0F0').split('.');
-      const body = JSON.parse(Buffer.from(parts[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
-      body.m = 'HW-0A0A0A0A0A0A';
-      failsWith(() => gen([parts[0] + '.' + Buffer.from(JSON.stringify(body)).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '') + '.' + parts[2]]), /signature is invalid/);
-      failsWith(() => gen([request('HW-F0F0F0F0F0F0', 'another-package-id')]), /another course package/);
-      failsWith(() => api.licenses.bind((licenses as Array<{ id: string }>)[2].id, 'HW-ABCDEF123456'), /device ID alone/);
-      expect(api.licenses.stats().total === before, 'licenses created by a refused request');
-    });
-    await step('Generate unbound licenses', () => api.licenses.generate({ packageId: pkg.id, licenseType: 'machine_bound', quantity: 3, prefix: 'CP', validityDays: 365, requests: [], buyerName: '', buyerContact: '', price: 49, currency: 'USD', notes: '' }));
-    if (licenses) {
-      await step('Activate, revoke, rebind licenses', () => {
-        api.licenses.activate(licenses[0].id);
-        api.licenses.activate(licenses[1].id);
-        api.licenses.revoke(licenses[4].id);
-        api.licenses.bind(licenses[2].id, request('HW-ABCDEF123456'));
-        const st = api.licenses.stats();
-        expect(st.total === 8 && st.activated === 2 && st.revoked === 1 && st.unbound === 3, JSON.stringify(st));
-      });
-      const publisherDer = () => keys.publisher().publicKeyDer;
-      await step('QR license validates and unlocks the key on the requesting machine only (no number needed)', async () => {
-        const qr = await api.licenses.qr(licenses[0].id);
-        const ok = api.licenses.validate(qr.text, null, 'HW-9C4A2E7B1D8F');
-        expect(ok.valid, JSON.stringify(ok.checks));
-        expect(ok.checks.some((c) => c.label === 'Encrypted to the device key' && c.ok), 'device key not checked');
-        const payload = parseLicenseToken(qr.text, publisherDer());
-        expect(unwrapLicenseKey(payload, null, keysOf('HW-9C4A2E7B1D8F')).length === 32, 'QR alone did not unlock the key on its machine');
-        failsWith(() => unwrapLicenseKey(payload, null, generateDeviceKeys()), /another installation/);
-        const withNumber = api.licenses.validate(qr.text, qr.licenseNumber, 'HW-9C4A2E7B1D8F');
-        expect(withNumber.valid, JSON.stringify(withNumber.checks));
-        const wrongMachine = api.licenses.validate(qr.text, null, 'HW-000000000000');
-        expect(!wrongMachine.valid, 'other machine accepted');
-        const otherNumber = api.licenses.validate(qr.text, 'CP-0000-0000-0000-0000', 'HW-9C4A2E7B1D8F');
-        expect(!otherNumber.valid, 'a license number of another license was reported as matching');
-        const revokedQr = await api.licenses.qr(licenses[4].id);
-        expect(!api.licenses.validate(revokedQr.text, null, '').valid, 'revoked license accepted');
-        expect(qr.text.indexOf(qr.licenseNumber) < 0, 'license number exposed in QR');
-      });
-      await step('Machine-bound licenses are QR-only version 3 (device key), floating ones version 2', async () => {
-        const qr = await api.licenses.qr(licenses[0].id);
-        const payload = parseLicenseToken(qr.text, publisherDer());
-        expect(payload.v === 3 && !!payload.x && !!payload.d, 'payload version ' + payload.v);
-        expect(!qr.needsNumber, 'QR reported as needing the number');
-        failsWith(() => unwrapLicenseKey(payload), /.+/);
-        const floating = api.licenses.generate({ packageId: pkg.id, licenseType: 'floating', quantity: 1, prefix: 'CP', validityDays: 0, requests: [], buyerName: '', buyerContact: '', price: 0, currency: 'USD', notes: '' })[0];
-        const fp = parseLicenseToken((await api.licenses.qr(floating.id)).text, publisherDer());
-        expect(fp.v === 2 && unwrapLicenseKey(fp).length === 32, 'floating license is not version 2');
-        api.licenses.remove(floating.id);
-        return payload.v + ' / ' + fp.v;
-      }, (v) => 'payload v' + v);
-
-      // An older (version 1) license as stored by earlier editor versions.
-      const plantV1 = (licenseId: string) => {
-        const r = ctx.db.get<{ n: string; c: string; p: string; t: string; b: string | null; v: string | null; pk: string; k: string }>(
-          'SELECT l.license_number AS n, l.course_id AS c, l.package_id AS p, l.license_type AS t, l.bind_id AS b, l.valid_until AS v, ck.protected_key AS pk, ck.key_id AS k ' +
-            'FROM licenses l JOIN course_keys ck ON ck.package_id = l.package_id WHERE l.id = :id',
-          { id: licenseId }
-        );
-        if (!r) throw new Error('license or content key missing');
-        const token = issueLicenseToken(
-          { licenseId, licenseNumber: r.n, courseId: r.c, packageId: r.p, keyId: r.k, machineBound: r.t === 'machine_bound', bindId: r.b, validUntil: r.v, issuedAt: new Date().toISOString(), qrOnly: false },
-          keys.unprotectKey(r.pk),
-          keys.publisher().privateKey
-        );
-        ctx.db.run('UPDATE licenses SET qr_payload = :qr WHERE id = :id', { qr: token, id: licenseId });
-        return token;
-      };
-      await step('Older v1 license still needs its number; a wrong number is rejected', async () => {
-        const token = plantV1(licenses[3].id);
-        const qr = await api.licenses.qr(licenses[3].id);
-        expect(qr.text === token && qr.needsNumber, 'v1 token not kept');
-        expect(parseLicenseToken(token, publisherDer()).v === 1, 'not a v1 token');
-        const ok = api.licenses.validate(token, qr.licenseNumber, 'HW-6B3C1D9E8A77');
-        expect(ok.valid && ok.checks.some((c) => c.label === 'License number unlocks content key' && c.ok), JSON.stringify(ok.checks));
-        const wrongNumber = api.licenses.validate(token, 'CP-0000-0000-0000-0000', 'HW-6B3C1D9E8A77');
-        expect(!wrongNumber.valid, 'wrong license number accepted');
-        let rejected = false;
-        try {
-          unwrapLicenseKey(parseLicenseToken(token, publisherDer()));
-        } catch (e) {
-          rejected = true;
-        }
-        expect(rejected, 'v1 key unwrapped without the number');
-      });
-      await step('Rebind and validity change reissue older licenses as QR-only version 3', async () => {
-        const before = (await api.licenses.qr(licenses[3].id)).text;
-        api.licenses.bind(licenses[3].id, request('HW-77EE88FF99AA'));
-        const rebound = await api.licenses.qr(licenses[3].id);
-        const p1 = parseLicenseToken(rebound.text, publisherDer());
-        expect(rebound.text !== before && p1.v === 3 && p1.b === 'HW-77EE88FF99AA' && !rebound.needsNumber, 'rebind did not issue a v3 token');
-        expect(unwrapLicenseKey(p1, null, keysOf('HW-77EE88FF99AA')).length === 32, 'rebound key not recovered');
-        failsWith(() => unwrapLicenseKey(p1, null, keysOf('HW-6B3C1D9E8A77')), /another installation/);
-        expect(api.licenses.validate(rebound.text, null, 'HW-77EE88FF99AA').valid, 'rebound QR not valid');
-        plantV1(licenses[1].id);
-        api.licenses.extend(licenses[1].id, new Date(Date.now() + 400 * 86400000).toISOString());
-        const extended = await api.licenses.qr(licenses[1].id);
-        const p2 = parseLicenseToken(extended.text, publisherDer());
-        expect(p2.v === 3 && !!p2.e && unwrapLicenseKey(p2, null, keysOf('HW-3F7D8C5E2A90')).length === 32, 'extend did not issue a v3 token');
-        expect(api.licenses.validate(extended.text, null, 'HW-3F7D8C5E2A90').valid, 'extended QR not valid');
-        // A license bound before device keys existed cannot be reissued until it is bound again from a request.
-        ctx.db.run('UPDATE licenses SET device_key = NULL WHERE id = :id', { id: licenses[1].id });
-        failsWith(() => api.licenses.extend(licenses[1].id, null), /Bind it again with a purchase request/);
-        api.licenses.bind(licenses[1].id, request('HW-3F7D8C5E2A90'));
-        api.licenses.extend(licenses[1].id, null);
-        return p1.v;
-      }, (v) => 'rebind/extend -> v' + v);
-    }
   }
 
-  await step('Link a QR License Number Generator (issuer certificate)', async () => {
-    const ec = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
-    const rsa = generateKeyPairSync('rsa', { modulusLength: 2048 });
-    const reqFile = path.join(fixtures, 'generator.slspreq');
-    fs.writeFileSync(
-      reqFile,
-      JSON.stringify({
-        format: 'slsp-issuer-request',
-        formatVersion: 1,
-        name: 'QR License Generator',
-        issuerKey: (ec.publicKey.export({ type: 'spki', format: 'der' }) as Buffer).toString('base64'),
-        escrowKey: rsa.publicKey.export({ type: 'spki', format: 'pem' }),
-        createdAt: new Date().toISOString()
-      })
-    );
-    const certFile = path.join(fixtures, 'generator.slspcert');
-    queue.push(reqFile);
-    queue.push(certFile);
-    const r = await api.packages.linkGenerator({ validityYears: 3 });
-    if (!r) throw new Error('cancelled');
-    const f = JSON.parse(fs.readFileSync(certFile, 'utf8'));
-    const cert = verifyIssuerCertificate(f.certificate, Buffer.from(f.publisherKey, 'base64'));
-    if (cert.key !== (ec.publicKey.export({ type: 'spki', format: 'der' }) as Buffer).toString('base64')) throw new Error('certificate for the wrong key');
-    if (JSON.stringify(f).indexOf('PRIVATE') >= 0) throw new Error('private key in certificate file');
-    if (api.packages.licenseServerKey() !== f.escrowFingerprint) throw new Error('escrow key not installed');
-    return cert.na;
-  }, (na) => 'valid until ' + String(na).slice(0, 10));
-  await step('Import examination results (test data)', async () => {
-    const results = path.join(fixtures, 'results.json');
-    const cats = (a: number, b: number, c: number, d: number) => [
-      { categoryName: 'Application Ability', percent: a },
-      { categoryName: 'Creativity', percent: b },
-      { categoryName: 'Theoretical Ability', percent: c },
-      { categoryName: 'Mathematical Talent', percent: d }
-    ];
-    const qf = (v: number) => {
-      const m: Record<string, number> = {};
-      all.forEach((x, i) => (m[x.id] = Math.max(0, Math.min(1, v - i * 0.07))));
-      return m;
-    };
-    const day = (n: number) => new Date(Date.now() - n * 86400000).toISOString();
-    const people = [['S001', 'Student A', 92], ['S002', 'Student B', 78], ['S003', 'Student C', 64], ['S004', 'Student D', 45], ['S005', 'Student E', 88], ['S006', 'Student F', 71]];
-    const rows = people.map((p, i) => ({
-      studentId: p[0], studentName: p[1], courseId: course.id, courseTitle: course.title,
-      assessmentId: assessment ? assessment.id : 'a', assessmentTitle: 'Midterm Exam',
-      score: p[2], totalScore: 100, percent: p[2], passed: (p[2] as number) >= 60,
-      categoryScores: cats((p[2] as number) + 3, (p[2] as number) - 8, (p[2] as number) + 1, (p[2] as number) - 15),
-      questionFractions: qf((p[2] as number) / 100 + 0.1), takenAt: day(i * 4 + 1)
-    }));
-    fs.writeFileSync(results, JSON.stringify({ format: 'slsp-results', formatVersion: 1, results: rows }));
-    queue.push([results]);
-    const n = await api.reports.importResults();
-    expect(n === people.length, 'imported ' + n);
-    const report = api.reports.generate({ periodDays: 30 });
-    expect(report.examsTaken.value === people.length, 'report count');
+  await step('Every .pau carries its content key for the QR License Number Generator (no link, no .paukey)', async () => {
+    const p = (await api.packages.list()).filter((x) => fs.existsSync(x.filePath))[0];
+    expect(!!p, 'no package');
+    expect(!fs.existsSync(p.filePath.replace(/\.pau$/i, '.paukey')), 'a .paukey file was written');
+    const reader = await ContainerReader.open(p.filePath);
+    try {
+      const header = JSON.parse((await reader.read(PAU_ENTRIES.header, 16 * 1024 * 1024)).toString('utf8')) as PauHeader;
+      expect(!!header.escrow && header.escrow.recipientFingerprint === PRODUCT_ESCROW_FINGERPRINT && Buffer.from(header.escrow.wrappedKey, 'base64').length === 384, 'header escrow ' + JSON.stringify(header.escrow));
+    } finally {
+      reader.close();
+    }
+    return path.basename(p.filePath);
+  }, (n) => n);
+  if (course)
+    await step('With an organisation key, new packages are wrapped only for that key; removing it returns to the product key', async () => {
+      const org = generateKeyPairSync('rsa', { modulusLength: 3072 });
+      const der = org.publicKey.export({ type: 'spki', format: 'der' }) as Buffer;
+      const orgFile = path.join(fixtures, 'licensing-office.slsporg');
+      const fp = createHash('sha256').update(der).digest('hex');
+      fs.writeFileSync(orgFile, JSON.stringify({ format: 'slsp-organization-key', formatVersion: 1, name: 'Licensing Office', algorithm: 'RSA-OAEP-SHA256', publicKey: der.toString('base64'), fingerprint: fp, createdAt: new Date().toISOString() }));
+      const bad = path.join(fixtures, 'bad.slsporg');
+      fs.writeFileSync(bad, JSON.stringify({ format: 'slsp-organization-key', formatVersion: 1, name: 'X', publicKey: der.toString('base64'), fingerprint: '00'.repeat(32) }));
+      queue.push(bad);
+      let refused = false;
+      try {
+        await api.packages.importOrganizationKey();
+      } catch (e) {
+        refused = /damaged/.test((e as Error).message);
+      }
+      expect(refused && !api.packages.organizationKey(), 'a key file with a wrong fingerprint was accepted');
+      queue.push(orgFile);
+      const info = await api.packages.importOrganizationKey();
+      expect(!!info && info.fingerprint === fp && info.name === 'Licensing Office', 'import ' + JSON.stringify(info));
+      const headerOf = async (file: string): Promise<PauHeader> => {
+        const reader = await ContainerReader.open(file);
+        try {
+          return JSON.parse((await reader.read(PAU_ENTRIES.header, 16 * 1024 * 1024)).toString('utf8')) as PauHeader;
+        } finally {
+          reader.close();
+        }
+      };
+      const build = (label: string) =>
+        api.packages.build({ courseId: course.id, versionLabel: label, authMode: 'qr_offline', includeMaterials: false, includeCodeAndZip: false, includeQuestions: true, sectionIds: null, compress: true, publish: false });
+      const built = await build('1.2.0');
+      const h = await headerOf(built.filePath);
+      expect(!!h.escrow && h.escrow.recipientFingerprint === fp, 'not wrapped for the organisation: ' + JSON.stringify(h.escrow));
+      const cek = privateDecrypt({ key: org.privateKey, padding: cryptoConstants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' }, Buffer.from(h.escrow!.wrappedKey, 'base64'));
+      expect(cek.length === 32, 'the organisation private key does not open the content key');
+      await api.packages.verify(built.id);
+      api.packages.removeOrganizationKey();
+      const again = await headerOf((await build('1.3.0')).filePath);
+      expect(!!again.escrow && again.escrow.recipientFingerprint === PRODUCT_ESCROW_FINGERPRINT, 'product key not used again');
+      return info ? info.name : '';
+    }, (n) => String(n));
+  await step('The database file is encrypted at rest', () => {
+    ctx.db.saveNow();
+    const bytes = fs.readFileSync(ctx.db.file);
+    expect(ctx.db.encrypted && bytes.slice(0, DB_MAGIC.length).equals(DB_MAGIC), 'database file is not sealed');
+    expect(!isPlainSqlite(bytes) && bytes.indexOf(Buffer.from('Java Basics')) < 0 && bytes.indexOf(Buffer.from('locktest')) < 0, 'plaintext visible in the database file');
+    expect(fs.existsSync(path.join(ctx.userDataDir, 'keys', DB_KEY_FILE)), 'database key file missing');
   });
-  await step('Permission check: course creator cannot manage licenses', () => {
-    const me = ctx.session.user;
-    api.auth.logout();
-    api.auth.login('editor1', 'Editor12345');
-    const { dispatch } = require('./api') as typeof import('./api');
-    return dispatch(api, ctx, 'licenses.stats', [])
-      .then(() => {
-        throw new Error('allowed');
-      })
-      .catch((e: Error) => {
-        expect(/role/.test(e.message), e.message);
-      })
-      .then(() => {
-        api.auth.logout();
-        api.auth.login('admin', 'Admin12345');
-        expect(!!me, 'session');
-      });
-  });
-  await step('Backup now', () => api.maintenance.backupNow(), (b) => b.sizeBytes + ' bytes');
+  const backup = await step('Backup now', () => api.maintenance.backupNow(), (b) => b.sizeBytes + ' bytes');
+  if (backup)
+    await step('The backup holds the encrypted database together with its key', async () => {
+      const r = await ContainerReader.open(backup.file);
+      try {
+        const names = r.names();
+        expect(names.indexOf('keys/' + DB_KEY_FILE) >= 0, 'key not in backup: ' + names.join(','));
+        const db = await r.read('database/problem_editor.db');
+        expect(db.slice(0, DB_MAGIC.length).equals(DB_MAGIC), 'backup database is plain');
+      } finally {
+        r.close();
+      }
+    });
   await step('Database integrity check', () => expect(api.maintenance.integrityCheck() === 'ok', 'integrity'));
 
   // Screenshots of every screen.
-  const pages = ['dashboard', 'courses', 'content', 'questions', 'assessments', 'packages', 'media', 'licensing', 'reports', 'settings'];
+  const pages = ['courses', 'content', 'questions', 'assessments', 'packages', 'media', 'settings'];
   await win.webContents.executeJavaScript('window.location.reload()');
   await wait(2500);
   // The UI can take longer to mount on a busy machine: wait for its navigation hook.
@@ -557,6 +463,96 @@ export async function runSelfTest(dir: string, win: BrowserWindow, ctx: Ctx, api
       fs.writeFileSync(path.join(shots, page + '.png'), image.toPNG());
     });
   }
+  // The equation editor: open the Formula tab, insert a gallery equation and check that it renders.
+  await step('Screen: equation editor', async () => {
+    await win.webContents.executeJavaScript('window.__peNavigate("content")');
+    await wait(1800);
+    const js = (code: string) => win.webContents.executeJavaScript('(function () {' + code + '})()');
+    const pick = (selector: string, text: string) =>
+      'var el = Array.prototype.filter.call(document.querySelectorAll(' + JSON.stringify(selector) + '), function (b) { return b.textContent.trim() === ' + JSON.stringify(text) + '; })[0]; if (!el) return false; el.click(); return true;';
+    expect((await js(pick('button.tab', 'Formula'))) === true, 'Formula tab not found');
+    await wait(600);
+    expect((await js(pick('button.eq-tab', 'Equations'))) === true, 'equation gallery tab not found');
+    await wait(400);
+    expect((await js('var c = document.querySelector("button.eq-card"); if (!c) return false; c.click(); return true;')) === true, 'gallery card not found');
+    await wait(800);
+    const state = await js('var t = document.querySelector(".eq-textarea"); return { latex: t ? t.value : "", rendered: !!document.querySelector(".eq-preview .katex"), error: !!document.querySelector(".eq-error") };');
+    expect(state.latex.indexOf('\\frac') >= 0 && state.rendered && !state.error, 'equation not inserted or not rendered: ' + JSON.stringify(state));
+    const image = await win.webContents.capturePage();
+    expect(!image.isEmpty(), 'screenshot is empty (window was hidden)');
+    fs.writeFileSync(path.join(shots, 'formula.png'), image.toPNG());
+  });
+  await step('Screen: Settings has no QR Generator link section', async () => {
+    await win.webContents.executeJavaScript('window.__peNavigate("settings")');
+    await wait(1200);
+    const t = await win.webContents.executeJavaScript('Array.prototype.map.call(document.querySelectorAll("button.tab"), function (x) { return x.textContent.trim(); }).join("|")');
+    expect(t.indexOf('QR Generator') < 0 && t.indexOf('Licensing') < 0, 'sections: ' + t);
+  });
+  await step('Screen: Package & Export has no license mode, version history or export tiles', async () => {
+    const js = (code: string) => win.webContents.executeJavaScript('(function () {' + code + '})()');
+    await win.webContents.executeJavaScript('window.__peNavigate("packages")');
+    await wait(1800);
+    const t = await js('return { radios: document.querySelectorAll(".radio-card").length, text: document.body.innerText };');
+    expect(t.radios === 0 && t.text.indexOf('QR code (offline)') < 0, 'license mode choice still shown');
+    expect(['Version History', 'Export & Distribution', 'paukey', 'Set to Draft'].every((w) => t.text.indexOf(w) < 0), 'removed parts still shown');
+  });
+  await step('Screen: Content Editor has no Export to .pau, Preview or Version History', async () => {
+    await win.webContents.executeJavaScript('window.__peNavigate("content")');
+    await wait(1800);
+    const text = String(await win.webContents.executeJavaScript('document.body.innerText'));
+    expect(text.indexOf('Content Properties') >= 0, 'content editor not shown');
+    expect(['Export to .pau', 'Version History', 'Save version', 'Preview'].every((w) => text.indexOf(w) < 0), 'removed parts still shown');
+  });
+  await step('Screen: Box button puts a paragraph in a coloured box, changes its shape and removes it', async () => {
+    const js = (code: string) => win.webContents.executeJavaScript('(function () {' + code + '})()');
+    const click = (sel: string) => js('var e = document.querySelector(' + JSON.stringify(sel) + '); if (!e) return false; e.click(); return true;');
+    await js('document.querySelector(".ProseMirror").focus(); return true;');
+    expect(await click('button[title="Box: colour and shape"]'), 'Box button missing');
+    await wait(300);
+    expect(String(await js('var m = document.querySelector(".tb-box-menu"); return m ? m.innerText : "";')).indexOf('Put this paragraph in a box') >= 0, 'box menu not shown');
+    expect(await click('.tb-swatch[data-tone="green"]'), 'green swatch missing');
+    await wait(300);
+    expect(await js('return !!document.querySelector(\'.ProseMirror blockquote[data-tone="green"]\');'), 'paragraph not boxed in green');
+    expect(await click('.tb-shape[data-shape="rounded"]'), 'rounded shape missing');
+    await wait(300);
+    expect(await js('return !!document.querySelector(\'.ProseMirror blockquote[data-tone="green"][data-shape="rounded"]\');'), 'shape not applied');
+    fs.writeFileSync(path.join(shots, 'box-menu.png'), (await win.webContents.capturePage()).toPNG());
+    expect(await click('.tb-box-remove'), 'Remove box missing');
+    await wait(300);
+    expect(await js('return !document.querySelector(".ProseMirror blockquote");'), 'box not removed');
+    return 'green rounded box added and removed';
+  }, (s) => s);
+  await step('No QR license functions in the editor API', () => expect(!(api as unknown as Record<string, unknown>).licenses, 'api.licenses still exists'));
+  await step('Screen: interface language English / Chinese', async () => {
+    const js = (code: string) => win.webContents.executeJavaScript('(function () {' + code + '})()');
+    await win.webContents.executeJavaScript('window.__peNavigate("settings")');
+    await wait(1200);
+    expect((await js('var b = Array.prototype.filter.call(document.querySelectorAll("button.tab"), function (x) { return x.textContent.trim() === "Language"; })[0]; if (!b) return false; b.click(); return true;')) === true, 'Language section not found');
+    await wait(600);
+    const choose = (value: string) => js('var s = document.querySelector("[data-testid=ui-language]"); if (!s) return false; s.value = ' + JSON.stringify(value) + '; s.dispatchEvent(new Event("change", { bubbles: true })); return true;');
+    expect((await choose('zh-CN')) === true, 'language selector not found');
+    await wait(1500);
+    fs.writeFileSync(path.join(shots, 'settings-zh.png'), (await win.webContents.capturePage()).toPNG());
+    const zh = await js('var t = document.body.innerText; return { settings: t.indexOf("设置") >= 0, language: t.indexOf("界面语言") >= 0, english: t.indexOf("Interface language") >= 0, lang: document.documentElement.lang };');
+    expect(zh.settings && zh.language && !zh.english && zh.lang === 'zh-CN', 'Chinese not shown: ' + JSON.stringify(zh));
+    // Other pages are translated as they appear.
+    await win.webContents.executeJavaScript('window.__peNavigate("packages")');
+    await wait(1500);
+    const pk = await js('return document.body.innerText.indexOf("课程包与导出") >= 0;');
+    expect(pk === true, 'package page not translated');
+    fs.writeFileSync(path.join(shots, 'packages-zh.png'), (await win.webContents.capturePage()).toPNG());
+    const gone = await js('var t = document.querySelector(".nav").innerText; return t.indexOf("Dashboard") < 0 && t.indexOf("Licensing") < 0 && t.indexOf("仪表") < 0 && t.indexOf("许可证 (QR)") < 0 && t.indexOf("许可") < 0;');
+    expect(gone === true, 'Dashboard or Licensing still in the menu');
+    await win.webContents.executeJavaScript('window.__peNavigate("settings")');
+    await wait(1200);
+    await js('var b = Array.prototype.filter.call(document.querySelectorAll("button.tab"), function (x) { return x.textContent.trim() === "语言"; })[0]; if (b) b.click(); return true;');
+    await wait(600);
+    expect((await choose('en')) === true, 'language selector not found (Chinese)');
+    await wait(1500);
+    const en = await js('var t = document.body.innerText; return { english: t.indexOf("Interface language") >= 0, chinese: t.indexOf("界面语言") >= 0 };');
+    expect(en.english && !en.chinese, 'English not restored: ' + JSON.stringify(en));
+    return zh.lang;
+  });
   return finish();
 
   function finish(): number {

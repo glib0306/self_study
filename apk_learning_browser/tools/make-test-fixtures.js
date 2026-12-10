@@ -11,6 +11,9 @@
  * version 3 (device-key) licenses issued to them, and SLSP-REQ2 purchase
  * requests built by the reference for the Java reader.
  *
+ * Every license also carries its compact SLSP3 QR form ("compact"), and
+ * compactDamaged lists SLSP3 texts that must be refused.
+ *
  * Usage (Node 12):  node tools/make-test-fixtures.js
  * Requires windows_learning_browser to be built (npm run build:electron).
  * Output: app/src/test/resources/fixtures/
@@ -211,7 +214,64 @@ async function main() {
     // HKDF-SHA256 vector (pauCrypto.hkdf32).
     hkdf: { ikm: '0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b', salt: 'slsp-license-ecies/3', info: 'slsp-license-ecies/3|lid|HW-1|abc', out: pauCrypto.hkdf32(Buffer.from('0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b', 'hex'), 'slsp-license-ecies/3', 'slsp-license-ecies/3|lid|HW-1|abc').toString('hex') }
   });
+  // SLSP3: the compact QR form of every token (Java expands it back to the same text).
+  Object.keys(licenses).forEach((k) => {
+    const l = licenses[k];
+    if (!l || typeof l !== 'object' || !l.token) return;
+    l.compact = pauCrypto.compactLicenseToken(l.token);
+    if (l.compact.indexOf('SLSP3.') !== 0 || pauCrypto.expandLicenseToken(l.compact) !== l.token) throw new Error(k + ': no exact SLSP3 form; rebuild windows_learning_browser (npm run build:electron)');
+  });
+  const c = licenses.deviceKeyDelegated.compact;
+  licenses.compactDamaged = [c.slice(0, -1), c + '000', 'SLSP3.1234', 'SLSP3.' + pauCrypto.scoreCodeBytesToDigits(Buffer.from([9, 1, 0]))];
   write('licenses.json', licenses);
+
+  // Course list (.pcs) of a QR License Number Generator that is not linked with the editor
+  // (self-signed certificate): it lists course.pau; its licenses open only listed packages.
+  const listGen = fixtures.makeSelfIssuer('Education Center');
+  const pcs = fixtures.makeCatalog(listGen, [{ pkg, fileName: 'course.pau', price: 25, code: 'PY-101' }], 'Education Center');
+  write('course-list.pcs', JSON.stringify(pcs, null, 2));
+  const forgedBody = JSON.parse(Buffer.from(pcs.body, 'base64').toString('utf8'));
+  forgedBody.courses[0].price = 0;
+  write('course-list-forged.pcs', JSON.stringify(Object.assign({}, pcs, { body: Buffer.from(JSON.stringify(forgedBody), 'utf8').toString('base64') })));
+  const courseList = {
+    issuerFingerprint: listGen.fingerprint,
+    packageId: pkg.header.packageId,
+    headerSha256: pauCrypto.sha256Hex(pkg.headerBytes),
+    // Device-bound QR-only license for the listed package, and one for a package the list does not name.
+    listed: fixtures.makeDelegatedLicense(pkg, listGen, { number: 'NOT-USED-0100', bindId: MACHINE, machineBound: true }),
+    notListed: fixtures.makeDelegatedLicense(strangerPkg, listGen, { number: 'NOT-USED-0101', bindId: MACHINE, machineBound: true })
+  };
+  courseList.listed.compact = pauCrypto.compactLicenseToken(courseList.listed.token);
+  write('course-list.json', courseList);
+
+  // Learning score codes (SLSPS2, and one older SLSPS1) from the same generator: one valid code per case, plus rejected ones.
+  const scorePayload = (over) => Object.assign({ v: 2, id: pauCrypto.newScoreCodeId(), b: MACHINE, u: null, pts: 150, i: new Date().toISOString() }, over || {});
+  const scoreCode = (iss, over) => pauCrypto.issueScoreCode(scorePayload(over), iss.privateKey, iss.certificate);
+  // Points raised to 1000 inside the signed bytes (offset: version, length, then 17 payload bytes before pts).
+  const tamperedBytes = pauCrypto.scoreCodeDigitsToBytes(scoreCode(issuer).slice('SLSPS2.'.length));
+  if (tamperedBytes[0] !== 2 || tamperedBytes[2] !== 2 || tamperedBytes.readUInt16BE(2 + 16) !== 150) throw new Error('unexpected score code layout');
+  tamperedBytes.writeUInt16BE(1000, 2 + 16);
+  const compactForm = (code) => {
+    const b = pauCrypto.scoreCodeDigitsToBytes(code.slice('SLSPS2.'.length));
+    return b[2 + b[1] + 64];
+  };
+  const anyStudent = scoreCode(issuer);
+  if (compactForm(anyStudent) !== 0) throw new Error('the test issuer certificate should use the compact SLSPS2 form');
+  write('score-codes.json', {
+    legacySlsps1: pauCrypto.issueScoreCodeV1(scorePayload({ v: 1, id: crypto.randomBytes(16).toString('hex') }), issuer.privateKey, issuer.certificate),
+    jsonCertForm: scoreCode(fixtures.makeIssuer(publisher, { courses: ['any-course'] })),
+    tampered: 'SLSPS2.' + pauCrypto.scoreCodeBytesToDigits(tamperedBytes),
+    anyStudent,
+    forStudent1: scoreCode(issuer, { u: 'student1', pts: 20 }),
+    otherStudent: scoreCode(issuer, { u: 'someone-else' }),
+    otherDevice: scoreCode(issuer, { b: 'HW-000000000000' }),
+    untrusted: scoreCode(fixtures.makeIssuer(stranger)),
+    expiredCert: scoreCode(fixtures.makeIssuer(publisher, { validFrom: new Date(Date.now() - 400 * day).toISOString(), validUntil: new Date(Date.now() - day).toISOString() })),
+    tooManyPoints: scoreCode(issuer, { pts: 5000 }),
+    // Unlock codes for a cracked device (generator scoreCodes.createUnlock): user "#unlock", 300 points (3 USD at 100 points per 1 USD), the HW- ID.
+    unlock: scoreCode(issuer, { u: '#unlock', pts: 300 }),
+    unlockOtherDevice: scoreCode(issuer, { u: '#unlock', pts: 300, b: 'HW-000000000000' })
+  });
   writeStatusFiles(publisher, stranger, issuer, course.doc.course.id, delegated.licenseId, licenses.good.licenseId);
   write('publisher.json', {
     fingerprint: publisher.fingerprint,

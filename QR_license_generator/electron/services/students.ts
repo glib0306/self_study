@@ -59,8 +59,24 @@ export function toCsv(header: string[], rows: unknown[][]): string {
   return '﻿' + [header].concat(rows as string[][]).map((r) => r.map(csvCell).join(',')).join('\r\n') + '\r\n';
 }
 
+/**
+ * HX-... is how a Learning Explorer shows its device ID after it found that it
+ * was modified (cracked): it reset its students and locked learning. Nothing
+ * but an unlock code is issued for it.
+ */
+export const CRACKED_DEVICE_ID = /^HX-[0-9A-F]{12}$/i;
+
+export function crackedDeviceMessage(id: string): string {
+  return (
+    'CRACKED DEVICE: Learning Explorer on device ' +
+    id.trim().toUpperCase() +
+    ' was modified to open courses without a real license. It reset its students and locked learning. No course or score codes are issued for it; only an unlock code (Score Codes page).'
+  );
+}
+
 export function normalizeDeviceId(value: unknown): string {
   const v = String(value || '').trim().toUpperCase();
+  if (CRACKED_DEVICE_ID.test(v)) throw new UserError(crackedDeviceMessage(v));
   if (!MACHINE_ID_PATTERN.test(v)) throw new UserError('Invalid device ID "' + String(value || '').slice(0, 40) + '". Device IDs look like HW-9C4A2E7B1D8F.');
   return v;
 }

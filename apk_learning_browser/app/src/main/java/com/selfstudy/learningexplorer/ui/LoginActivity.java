@@ -53,7 +53,7 @@ public final class LoginActivity extends AppCompatActivity {
         confirm = findViewById(R.id.confirm);
         displayName = findViewById(R.id.displayName);
         error = findViewById(R.id.error);
-        ((TextView) findViewById(R.id.deviceId)).setText(T.t("Device ID") + ": " + store.deviceId);
+        ((TextView) findViewById(R.id.deviceId)).setText(T.t("Device ID") + ": " + store.displayDeviceId());
         findViewById(R.id.submit).setOnClickListener(v -> submit());
         findViewById(R.id.switchMode).setOnClickListener(v -> setMode(!register));
         findViewById(R.id.face).setOnClickListener(v -> faceSignIn());

@@ -444,11 +444,19 @@ public class SyncFilesTest {
         v1.execSQL("INSERT INTO students (id, username, display_name, password_hash, created_at) VALUES ('s1', 'old', 'Old Student', 'hash', '2026-01-01T00:00:00.000Z')");
         v1.execSQL("INSERT INTO sync_outbox (entity, entity_id, op, payload, student_id, created_at) VALUES ('student', 's1', 'create', '{\"id\":\"s1\",\"username\":\"old\"}', 's1', '2026-01-01T00:00:00.000Z')");
         v1.execSQL("INSERT INTO sync_outbox (entity, entity_id, op, payload, student_id, created_at, synced_at) VALUES ('student', 's1', 'update', '{}', 's1', '2026-01-01T00:00:00.000Z', '2026-01-02T00:00:00.000Z')");
+        // Study from before the crack check: kept as the baseline, not judged.
+        v1.execSQL("INSERT INTO section_progress (student_id, course_id, section_id, status, updated_at) VALUES ('s1', 'old-course', 'sec1', 'completed', '2026-01-01T00:00:00.000Z')");
         v1.setVersion(1);
         v1.close();
 
         store = Store.get(context);
-        assertEquals(2, store.db.getReadableDatabase().getVersion());
+        assertEquals(5, store.db.getReadableDatabase().getVersion());
+        assertEquals(1, store.db.count("SELECT COUNT(*) FROM integrity_baseline WHERE course_id = 'old-course'"));
+        assertEquals(0, store.db.count("SELECT COUNT(*) FROM license_proof"));
+        assertFalse(store.integrity.check().cracked);
+        assertEquals(1, store.db.count("SELECT COUNT(*) FROM section_progress"));
+        assertEquals(0, store.db.count("SELECT COUNT(*) FROM catalog_courses"));
+        assertEquals(0, store.db.count("SELECT COUNT(*) FROM score_codes"));
         assertEquals(lic.getString("machineId"), store.deviceId);
         assertEquals("Old Student", store.db.scalar("SELECT display_name FROM students WHERE id = 's1'"));
         assertEquals(2, store.outbox.total());

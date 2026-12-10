@@ -7,18 +7,14 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Code2,
-  Eye,
   FileArchive,
   FileText,
   FolderTree,
-  History,
   Image as ImageIcon,
   Info,
-  Package,
   Paperclip,
   Play,
   Plus,
-  RotateCcw,
   Save,
   SaveAll,
   ShieldCheck,
@@ -40,7 +36,6 @@ import {
   RichDoc,
   RichNode,
   Section,
-  SectionRevision,
   assetUrl
 } from '../../shared/domain';
 import { api } from '../lib/api';
@@ -50,10 +45,9 @@ import { RunOutcome, canRun, runCode } from '../lib/runCode';
 import { AssetPicker } from '../components/AssetPicker';
 import { CourseTree, TreeSel, locate } from '../components/CourseTree';
 import { CodeEditor } from '../components/editor/CodeEditor';
-import { FORMULA_SNIPPETS } from '../components/editor/FormulaDialog';
+import { EquationEditor } from '../components/editor/EquationEditor';
 import { RichEditor, RichEditorHandle } from '../components/editor/RichEditor';
-import { renderLatex } from '../components/editor/extensions';
-import { Badge, Card, Check, CommitInput, CourseSelect, Empty, Modal, PageHeader, TagInput } from '../components/ui';
+import { Badge, Card, Check, CommitInput, CourseSelect, Empty, PageHeader, TagInput } from '../components/ui';
 
 type Tab = 'document' | 'code' | 'formula' | 'table' | 'media' | 'zip';
 
@@ -155,9 +149,7 @@ export function ContentEditorView() {
   const [section, setSection] = useState<Section | null>(null);
   const [docKey, setDocKey] = useState('');
   const [materials, setMaterials] = useState<Material[]>([]);
-  const [revisions, setRevisions] = useState<SectionRevision[]>([]);
   const [tab, setTab] = useState<Tab>('document');
-  const [preview, setPreview] = useState(false);
   const editorRef = useRef<RichEditorHandle>(null);
   const saves = useSaveQueue(1500, (e) => app.notify('Autosave failed: ' + errorMessage(e), 'error'));
   // Latest materials, for patches that arrive before React re-renders.
@@ -228,12 +220,11 @@ export function ContentEditorView() {
     let alive = true;
     (async () => {
       await saves.flush();
-      const [s, m, r] = await Promise.all([api.sections.get(sectionIdToLoad), api.materials.list(sectionIdToLoad), api.sections.revisions(sectionIdToLoad)]);
+      const [s, m] = await Promise.all([api.sections.get(sectionIdToLoad), api.materials.list(sectionIdToLoad)]);
       if (!alive) return;
       setSection(s);
       setDocKey(s.id + ':' + Date.now());
       setMaterials(m);
-      setRevisions(r);
       api.settings.setLastSession('content', courseId, s.id).catch(() => undefined);
     })().catch((e) => app.notify(String(e && e.message ? e.message : e), 'error'));
     return () => {
@@ -273,34 +264,19 @@ export function ContentEditorView() {
       if (patch.title !== undefined) reloadTree();
     }
   };
-  const save = async (withRevision: boolean) => {
+  const save = async () => {
     if (!section) return;
     await saves.flush();
     const s = section;
     await app.run(async () => {
       await api.sections.update(s.id, { doc: s.doc });
-      if (withRevision) {
-        await api.sections.saveRevision(s.id);
-        setRevisions(await api.sections.revisions(s.id));
-      }
       await api.app.save();
-    }, withRevision ? 'Saved. A version was added to the history.' : 'Saved');
+    }, 'Saved');
   };
   const saveAll = async () => {
     await saves.flush();
     await app.run(() => api.app.save(), 'All changes saved');
     reloadTree();
-  };
-  const restore = async (r: SectionRevision) => {
-    if (!section) return;
-    if (!(await app.confirm({ title: 'Restore version', message: 'Replace the current document with the version saved ' + formatDateTime(r.savedAt) + '?\nSave a version first if you want to keep the current text.', confirmText: 'Restore' }))) return;
-    await saves.flush();
-    const s = await app.run(() => api.sections.restoreRevision(r.id), 'Version restored');
-    if (s) {
-      setSection(s);
-      setDocKey(s.id + ':' + Date.now());
-      reloadTree();
-    }
   };
 
   /* ---------------- materials ---------------- */
@@ -357,27 +333,12 @@ export function ContentEditorView() {
         subtitle="Write section documents with text, code, formulas, tables and media; attach learning materials"
         actions={
           <>
-            <button className="btn" onClick={() => setPreview(true)} disabled={!section}>
-              <Eye size={17} /> Preview
-            </button>
-            <button className="btn" onClick={() => save(true)} disabled={!section}>
+            <button className="btn" onClick={save} disabled={!section}>
               <Save size={17} /> Save
             </button>
             <button className="btn primary" onClick={saveAll}>
               <SaveAll size={17} /> Save All
             </button>
-            {app.can('packages') && (
-              <button
-                className="btn accent"
-                disabled={!courseId}
-                onClick={async () => {
-                  await saves.flush();
-                  app.navigate('packages', { courseId });
-                }}
-              >
-                <Package size={17} /> Export to .pau
-              </button>
-            )}
           </>
         }
       />
@@ -529,37 +490,6 @@ export function ContentEditorView() {
                   </div>
                 )}
               </Card>
-              <Card
-                title="Version History"
-                icon={History}
-                actions={
-                  <button className="btn sm" onClick={() => save(true)}>
-                    Save version
-                  </button>
-                }
-              >
-                {revisions.length === 0 ? (
-                  <div className="muted small">No saved versions. Press Save to add one.</div>
-                ) : (
-                  <div className="col" style={{ gap: 2, maxHeight: 260, overflow: 'auto' }}>
-                    {revisions.map((r, i) => (
-                      <div key={r.id} className="row" style={{ padding: '6px 2px', borderBottom: '1px solid var(--border)' }}>
-                        <div className="grow">
-                          <div style={{ fontWeight: 600, fontSize: 13 }}>
-                            Version {revisions.length - i} {i === 0 && <Badge color="green">Latest</Badge>}
-                          </div>
-                          <div className="muted small">
-                            {formatDateTime(r.savedAt)} · {r.savedBy} · {formatBytes(r.sizeBytes)}
-                          </div>
-                        </div>
-                        <button className="icon-btn" title="Restore this version" onClick={() => restore(r)}>
-                          <RotateCcw size={16} />
-                        </button>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </Card>
             </>
           ) : (
             <Card title="Content Properties" icon={Info}>
@@ -568,26 +498,6 @@ export function ContentEditorView() {
           )}
         </div>
       </div>
-      {preview && section && (
-        <Modal title={'Preview: ' + section.title} size="xwide" onClose={() => setPreview(false)}>
-          <div className="muted small mb">This is how the section document appears to students in the Learning Browser.</div>
-          <div className="editor-frame">
-            <RichEditor value={section.doc} onChange={() => undefined} docKey={'preview:' + docKey} editable={false} />
-          </div>
-          {materials.length > 0 && (
-            <>
-              <div className="section-label mt">Learning materials</div>
-              <div className="col">
-                {materials.map((m) => (
-                  <div key={m.id} className="row">
-                    <Badge color={m.kind === 'code' ? 'blue' : m.kind === 'media' ? 'purple' : 'amber'}>{m.kind === 'attachment' ? 'ZIP / file' : m.kind}</Badge> {m.title}
-                  </div>
-                ))}
-              </div>
-            </>
-          )}
-        </Modal>
-      )}
     </div>
   );
 }
@@ -737,39 +647,23 @@ function CodeTab(props: {
 /* ====================================================================== */
 
 function FormulaTab(props: { onInsert: (latex: string, block: boolean) => void }) {
-  const [latex, setLatex] = useState('x = \\frac{-b \\pm \\sqrt{b^2 - 4ac}}{2a}');
+  const [latex, setLatex] = useState('');
   const [block, setBlock] = useState(true);
-  const previewRef = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (previewRef.current) renderLatex(latex, previewRef.current, block);
-  }, [latex, block]);
-  const insertSnippet = (s: string) => setLatex((v) => (v ? v + ' ' : '') + s);
+  const insert = () => {
+    if (latex.trim()) props.onInsert(latex.trim(), block);
+  };
   return (
-    <Card title="Formula Editor" icon={Sigma}>
-      <div className="section-label">Templates</div>
-      <div className="row wrap mb" style={{ gap: 6 }}>
-        {FORMULA_SNIPPETS.map((s) => (
-          <button key={s.label} className="btn sm" onClick={() => insertSnippet(s.latex)} title={s.latex}>
-            {s.label}
-          </button>
-        ))}
-      </div>
-      <div className="field">
-        <label>LaTeX</label>
-        <textarea className="textarea mono" rows={4} value={latex} onChange={(e) => setLatex(e.target.value)} spellCheck={false} />
-      </div>
-      <div className="section-label mt">Preview</div>
-      <div className="preview-box" style={{ background: 'var(--blue-50)', minHeight: 110, padding: 16, fontSize: 18 }}>
-        <div ref={previewRef} />
-      </div>
-      <div className="row mt">
-        <Check checked={block} onChange={setBlock} label="Display as a separate block (centered)" />
-        <span className="grow" />
-        <button className="btn primary" disabled={!latex.trim()} onClick={() => props.onInsert(latex.trim(), block)}>
-          <Plus size={16} /> Insert into document
+    <Card
+      title="Equation Editor"
+      icon={Sigma}
+      actions={
+        <button className="btn primary" disabled={!latex.trim()} onClick={insert} title="Insert into document (Ctrl+Enter)">
+          <Plus size={16} /> Insert equation
         </button>
-      </div>
-      <div className="muted small mt">Double-click a formula in the document to edit it later.</div>
+      }
+    >
+      <EquationEditor latex={latex} onChange={setLatex} block={block} onBlockChange={setBlock} onSubmit={insert} />
+      <div className="muted small mt">The equation is inserted at the cursor in the document. Double-click an equation in the document to edit it later.</div>
     </Card>
   );
 }
@@ -826,7 +720,10 @@ function TableTab(props: { onInsert: (rows: number, cols: number, header: boolea
           </button>
           <div className="alert info small">
             <Info size={16} />
-            <div>Inside the document, use the table buttons of the toolbar to add or delete rows and columns, merge cells or toggle the header. Drag column borders to resize.</div>
+            <div>
+              Inside the document, click in the table to show its toolbar buttons: add or delete rows and columns, merge or split cells, and turn the header row on or off. To merge, first
+              drag across the cells to select them. Drag column borders to resize.
+            </div>
           </div>
         </div>
       </div>

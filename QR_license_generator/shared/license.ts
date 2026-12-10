@@ -182,6 +182,30 @@ export const MACHINE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9-]{3,63}$/;
 export const LICENSE_QR_PREFIX_DELEGATED = 'SLSP2';
 export const ISSUER_CERT_PREFIX = 'SLSPC1';
 
+/*
+ * Compact license QR codes (SLSP3). The same SLSP1 / SLSP2 token, packed so the
+ * QR code needs far fewer modules and scans from a screen: "SLSP3." followed by
+ * digits (QR numeric mode; bytes to digits as for score codes, below). Nothing
+ * else changes: the reader rebuilds the exact signed JSON bytes and the SLSP1 /
+ * SLSP2 text, then verifies it as before. Issuers pack a token only when it
+ * rebuilds byte for byte; otherwise the QR code carries the SLSP1 / SLSP2 text.
+ *
+ * Bytes: 3, kind (1 = SLSP1, 2 = SLSP2), payload object, payload signature (64,
+ * raw r||s); SLSP2 adds the certificate object and its signature (64, raw r||s).
+ * An object is: count (1), then per member a key (1: index into v, lid, c, p, k,
+ * t, b, e, i, w, x, d, id, iss, key, name, nb, na; or 255, length (1), UTF-8)
+ * and a value. A value is a tag and its data:
+ *   0 null; 1 integer 0-255 (1); 2 lowercase UUID (16); 3 ISO-8601 time as from
+ *   toISOString (6, ms); 4 "HW-" + 12 uppercase hex (6); 5 lowercase hex (length
+ *   (1), bytes); 6 base64url without padding (length (1), bytes); 7 base64
+ *   (length (1), bytes); 8 base64 of a P-256 SPKI key (65, the point); 9 UTF-8
+ *   (length (2), bytes); 10 array (count (1), values).
+ * The JSON is rebuilt as {"key":value,...} in the stored order, strings written
+ * as JSON.stringify writes them.
+ */
+export const LICENSE_QR_PREFIX_COMPACT = 'SLSP3';
+export const LICENSE_COMPACT_FORMAT = 3;
+
 export interface IssuerCertificate {
   v: number;
   /** Certificate id. */
@@ -226,3 +250,68 @@ export interface IssuerCertificateFile {
 
 /** Allowed clock difference when checking certificate validity. */
 export const ISSUER_CERT_CLOCK_SKEW_MS = 10 * 60 * 1000;
+
+/* ------------------------------------------------------------------ */
+/* Learning score codes                                                */
+/* ------------------------------------------------------------------ */
+/*
+ * The learning score rules are fixed. A student whose learning score falls
+ * below SCORE_MIN_TO_STUDY (to 0 or less) cannot study (sections, practice, assessments) until
+ * a score code from the QR License Number Generator adds points again:
+ *
+ *   SLSPS1.<base64url(ScoreCodePayload JSON)>.<base64url(issuer signature)>.<base64url(certificate JSON)>.<base64url(certificate signature)>
+ *
+ * The signature chain is the one of SLSP2 licenses: the certificate is signed by
+ * a trusted publisher key, the payload by the certificate's issuer key (the
+ * certificate's course list does not apply: points are not course-bound).
+ * A Learning Explorer accepts a code only for its own device ID (b), only once
+ * (id is remembered) and, when u is set, only for that student username.
+ *
+ * SLSPS1 above is the first form and is still accepted. Codes are now issued as
+ * SLSPS2, which carries the same data in far fewer QR modules so a camera can
+ * read it off a screen: "SLSPS2." followed by decimal digits (QR numeric mode).
+ * The digits encode bytes in groups of 6 bytes -> 15 digits (a last group of
+ * 1..5 bytes -> 3, 5, 8, 10 or 13 digits), each group a big-endian number:
+ *   2, payload length (1), payload, issuer signature (64, raw r||s),
+ *   certificate form (1): 0 = fields, 1 = JSON,
+ *     fields: v (1), id (16, uuid), iss (32), issuer key (65, P-256 point),
+ *             name length (1), name (UTF-8), nb (6, ms), has na (1), na (6, ms);
+ *             the signed certificate JSON is rebuilt from them exactly as
+ *             {"v":..,"id":..,"iss":..,"key":<base64 SPKI>,"name":..,"nb":..,"na":..|null,"c":null}
+ *             (the generator uses the JSON form when that would differ),
+ *     JSON: length (2), the exact certificate JSON;
+ *   certificate signature (64, raw r||s).
+ * The signed payload is: 2, id (9 bytes), device ID (6: the 12 hex digits after
+ * HW-), points (2), issue time (6, ms), username length (1, 0 = any student),
+ * username (UTF-8). ScoreCodePayload.id is the base64url of the 9 id bytes.
+ */
+export const SCORE_CODE_PREFIX = 'SLSPS1';
+export const SCORE_CODE_VERSION = 1;
+export const SCORE_CODE_PREFIX_COMPACT = 'SLSPS2';
+export const SCORE_CODE_VERSION_COMPACT = 2;
+/** Lowest learning score that may still study: at 0 or less studying is locked. */
+export const SCORE_MIN_TO_STUDY = 1;
+export const SCORE_CODE_MAX_POINTS = 1000;
+/** Score code price: this many learning points cost 1 unit of the default currency (1 USD). */
+export const SCORE_POINTS_PER_CURRENCY_UNIT = 500;
+/** Unlock codes for a cracked (HX-) device cost more: 100 points = 1 unit of currency (user decision 2026-12-10). */
+export const UNLOCK_POINTS_PER_CURRENCY_UNIT = 100;
+
+/** Price of a score code with this many points (rounded to cents). */
+export function scoreCodePrice(points: number, rate: number = SCORE_POINTS_PER_CURRENCY_UNIT): number {
+  return Math.round((points / rate) * 100) / 100;
+}
+
+export interface ScoreCodePayload {
+  v: number;
+  /** Code id (single use). */
+  id: string;
+  /** Device ID (HW-...) the code is for. */
+  b: string;
+  /** Student username on that device, or null for whoever signs in there. */
+  u: string | null;
+  /** Points added (1..SCORE_CODE_MAX_POINTS). */
+  pts: number;
+  /** Issue time (ISO-8601). */
+  i: string;
+}

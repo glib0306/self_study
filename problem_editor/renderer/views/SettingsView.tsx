@@ -1,44 +1,100 @@
 import React, { useState } from 'react';
 import {
   Archive,
-  FolderOpen,
   Globe,
-  HardDrive,
   Info,
   KeyRound,
   Languages,
   Lock,
   Monitor,
-  Package,
-  QrCode,
   RotateCcw,
-  ScrollText,
   Settings,
   ShieldCheck,
   UserPlus,
   Users,
-  Wrench
-, LucideIcon } from 'lucide-react';
-import { AppSettings, PERMISSION_LABELS, Permission, Preferences, ROLE_LABELS, ROLE_PERMISSIONS, Role, StoragePaths, User } from '../../shared/domain';
+  LucideIcon
+} from 'lucide-react';
+import { AppSettings, PERMISSION_LABELS, Permission, Preferences, ROLE_LABELS, ROLE_PERMISSIONS, Role, User } from '../../shared/domain';
 import { api } from '../lib/api';
 import { useApp, useLoad } from '../lib/app';
 import { formatBytes, formatDateTime, relativeTime } from '../lib/format';
 import { Badge, Card, Check, CommitInput, Empty, Modal, PageHeader } from '../components/ui';
 
-type Section = 'general' | 'package' | 'licensing' | 'storage' | 'users' | 'application' | 'language' | 'backup' | 'logs' | 'about';
+type Section = 'general' | 'users' | 'organization' | 'application' | 'language' | 'backup' | 'about';
 
 const SECTIONS: Array<{ id: Section; label: string; icon: LucideIcon; permission: Permission | null }> = [
   { id: 'general', label: 'General', icon: Settings, permission: 'settings' },
-  { id: 'package', label: 'Package & Encryption', icon: Package, permission: 'settings' },
-  { id: 'licensing', label: 'Licensing & QR', icon: QrCode, permission: 'settings' },
-  { id: 'storage', label: 'Storage & Paths', icon: HardDrive, permission: null },
   { id: 'users', label: 'Users & Access', icon: Users, permission: 'users' },
+  { id: 'organization', label: 'Organisation key', icon: KeyRound, permission: 'settings' },
   { id: 'application', label: 'Application', icon: Monitor, permission: null },
   { id: 'language', label: 'Language', icon: Languages, permission: 'settings' },
   { id: 'backup', label: 'Backup & Restore', icon: Archive, permission: 'backup' },
-  { id: 'logs', label: 'Logs & Maintenance', icon: Wrench, permission: 'backup' },
   { id: 'about', label: 'About', icon: Info, permission: null }
 ];
+
+/**
+ * Optional organisation escrow key from the QR License Number Generator.
+ * Without it, courses can be imported by any generator (built-in product key).
+ */
+function OrganizationKeySettings() {
+  const app = useApp();
+  const [key, reload] = useLoad(() => api.packages.organizationKey(), [], null);
+  return (
+    <div>
+      <div className="muted small" style={{ maxWidth: 720 }}>
+        Every .pau package carries its content key, wrapped so that a QR License Number Generator can import the course and issue licenses. By default it is wrapped for the
+        built-in product key, which every generator holds. Import your licensing office's organisation key (Settings &gt; License &gt; Organisation key in the generator) to
+        wrap new packages only for your organisation: generators of other organisations then cannot import them. Packages built earlier keep their key.
+      </div>
+      <div className="form-grid mt" style={{ gridTemplateColumns: '220px minmax(0, 520px)' }}>
+        <label>New packages are wrapped for</label>
+        <div data-testid="org-key-status">
+          {key ? (
+            <>
+              <Badge color="green">{key.name}</Badge>
+              <div className="mono small muted" style={{ wordBreak: 'break-all', marginTop: 4 }}>
+                {key.fingerprint}
+              </div>
+              <div className="small muted">Imported {formatDateTime(key.importedAt)}</div>
+            </>
+          ) : (
+            <Badge color="gray">Any QR License Number Generator (product key)</Badge>
+          )}
+        </div>
+        <label />
+        <div className="row" style={{ gap: 8 }}>
+          <button
+            className="btn"
+            data-testid="import-org-key"
+            onClick={async () => {
+              const k = await app.run(() => api.packages.importOrganizationKey());
+              if (k) {
+                app.notify('Organisation key "' + k.name + '" imported. New packages can only be imported by its generators.', 'success');
+                reload();
+              }
+            }}
+          >
+            <KeyRound size={16} /> Import organisation key (.slsporg)
+          </button>
+          {key && (
+            <button
+              className="btn"
+              data-testid="remove-org-key"
+              onClick={async () => {
+                if (await app.confirm({ title: 'Remove organisation key', message: 'New packages will be importable by any QR License Number Generator again. Continue?', confirmText: 'Remove' })) {
+                  await app.run(() => api.packages.removeOrganizationKey(), 'Organisation key removed');
+                  reload();
+                }
+              }}
+            >
+              Remove
+            </button>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}
 
 export function SettingsView() {
   const app = useApp();
@@ -54,7 +110,7 @@ export function SettingsView() {
 
   return (
     <div className="page">
-      <PageHeader icon={Settings} title="Settings" subtitle="Configure the editor, packaging, licensing, storage, users and maintenance" />
+      <PageHeader icon={Settings} title="Settings" subtitle="Editor preferences, users and backup" />
       <div className="split" style={{ gridTemplateColumns: '250px minmax(0, 1fr)' }}>
         <Card style={{ padding: 10 }}>
           <div className="settings-nav">
@@ -110,78 +166,29 @@ export function SettingsView() {
             </div>
           )}
 
-          {section === 'package' && <PackageSettings settings={s} update={update} />}
 
-          {section === 'licensing' && (
-            <div className="form-grid" style={{ gridTemplateColumns: '220px minmax(0, 520px)' }}>
-              <label>License number prefix</label>
-              <CommitInput value={s.licensePrefix} onCommit={(v) => update({ licensePrefix: v.toUpperCase() })} />
-              <label>Default validity</label>
-              <select className="select" value={s.defaultValidityDays} onChange={(e) => update({ defaultValidityDays: Number(e.target.value) })}>
-                <option value={0}>Permanent</option>
-                <option value={30}>30 days</option>
-                <option value={90}>90 days</option>
-                <option value={180}>180 days</option>
-                <option value={365}>1 year</option>
-                <option value={730}>2 years</option>
-              </select>
-              <label>QR error correction</label>
-              <select className="select" value={s.qrErrorCorrection} onChange={(e) => update({ qrErrorCorrection: e.target.value as AppSettings['qrErrorCorrection'] })}>
-                <option value="L">Low (7%) — smallest code</option>
-                <option value="M">Medium (15%)</option>
-                <option value="Q">Quartile (25%)</option>
-                <option value="H">High (30%) — best for printing</option>
-              </select>
-              <label>License server key</label>
-              <LicenseServerKey />
-              <label>QR License Generator</label>
-              <LinkGenerator />
-              <label />
-              <div className="alert info small">
-                <Lock size={16} />
-                <div>
-                  Students activate a course by scanning its QR code only; they do not type the license number. The QR code is signed by the publisher and carries the
-                  encrypted content key, bound to the course package, the student's machine (machine-bound licenses) and the validity date. The license number is the
-                  reference for records, search and support. Older licenses that still need the number are reissued as QR-only when re-bound or extended.
-                </div>
-              </div>
-            </div>
-          )}
-
-          {section === 'storage' && <StorageSettings canEdit={canEdit} quota={s.storageQuotaGb} update={update} />}
           {section === 'users' && <UsersSettings />}
+          {section === 'organization' && <OrganizationKeySettings />}
           {section === 'application' && <ApplicationSettings settings={s} canEdit={canEdit} update={update} />}
 
           {section === 'language' && (
             <div className="form-grid" style={{ gridTemplateColumns: '220px minmax(0, 520px)' }}>
               <label>Interface language</label>
-              <select className="select" value="en" disabled>
+              <select className="select" value={s.uiLanguage === 'zh-CN' ? 'zh-CN' : 'en'} disabled={!canEdit} onChange={(e) => update({ uiLanguage: e.target.value as 'en' | 'zh-CN' })} data-testid="ui-language" data-no-i18n>
                 <option value="en">English</option>
+                <option value="zh-CN">简体中文 (Chinese)</option>
               </select>
               <label>Default content language</label>
-              <select className="select" value={s.contentLanguage} onChange={(e) => update({ contentLanguage: e.target.value })}>
-                {[
-                  ['en', 'English'],
-                  ['zh', 'Chinese'],
-                  ['ko', 'Korean'],
-                  ['ja', 'Japanese'],
-                  ['ru', 'Russian'],
-                  ['fr', 'French'],
-                  ['de', 'German'],
-                  ['es', 'Spanish']
-                ].map(([v, l]) => (
-                  <option key={v} value={v}>
-                    {l}
-                  </option>
-                ))}
+              <select className="select" value={s.contentLanguage === 'zh' ? 'zh' : 'en'} disabled={!canEdit} onChange={(e) => update({ contentLanguage: e.target.value })}>
+                <option value="en">English</option>
+                <option value="zh">Chinese</option>
               </select>
               <label />
-              <div className="muted small">The content language is stored with new courses and tells the Learning Browser how to present them.</div>
+              <div className="muted small">The interface language changes the editor's screens at once. The content language is stored with new courses and tells the Learning Browser how to present them.</div>
             </div>
           )}
 
           {section === 'backup' && <BackupSettings />}
-          {section === 'logs' && <LogsSettings />}
           {section === 'about' && <About />}
         </Card>
       </div>
@@ -203,161 +210,7 @@ function CodeEnvironment() {
   );
 }
 
-function PackageSettings(props: { settings: AppSettings; update: (p: Partial<AppSettings>) => void }) {
-  const app = useApp();
-  const s = props.settings;
-  const [key] = useLoad(() => api.packages.publisherKey(), [], null as null | { fingerprint: string | null; available: boolean });
-  return (
-    <div className="form-grid" style={{ gridTemplateColumns: '220px minmax(0, 520px)' }}>
-      <label>Encryption</label>
-      <div>
-        <b>AES-256-GCM</b> <span className="muted small">— a new random key for every package</span>
-      </div>
-      <label>Signature</label>
-      <div>
-        <b>ECDSA P-256 / SHA-256</b>
-      </div>
-      <label>Compression</label>
-      <select className="select" value={s.compression} onChange={(e) => props.update({ compression: e.target.value as AppSettings['compression'] })}>
-        <option value="none">None (fastest)</option>
-        <option value="normal">Normal</option>
-        <option value="maximum">Maximum (smallest)</option>
-      </select>
-      <label>Default authorization</label>
-      <select className="select" value={s.defaultAuthMode} onChange={(e) => props.update({ defaultAuthMode: e.target.value as AppSettings['defaultAuthMode'] })}>
-        <option value="qr_offline">QR code (offline)</option>
-        <option value="license_server">License server</option>
-      </select>
-      <label>After build</label>
-      <Check checked={s.verifyAfterBuild} onChange={(verifyAfterBuild) => props.update({ verifyAfterBuild })} label="Verify the package (decrypt and check every entry)" />
-      <label>Publisher key</label>
-      <div className="col" style={{ gap: 6 }}>
-        <div className="mono small" style={{ wordBreak: 'break-all' }}>
-          {key && key.fingerprint ? key.fingerprint : 'Created on the first package build'}
-        </div>
-        <div className="row">
-          <button className="btn sm" disabled={!key || !key.fingerprint} onClick={() => app.run(() => api.packages.exportPublisherKey()).then((f) => f && app.notify('Saved to ' + f, 'success'))}>
-            <KeyRound size={14} /> Export public key
-          </button>
-        </div>
-        <div className="muted small">The Learning Browsers use this public key to check that packages and QR codes come from you. The private key is protected by Windows (DPAPI).</div>
-      </div>
-    </div>
-  );
-}
 
-/**
- * Links a QR License Number Generator: signs an issuer certificate for its key
- * (the publisher key stays on this computer) and installs its escrow key.
- */
-function LinkGenerator() {
-  const app = useApp();
-  const [years, setYears] = useState(3);
-  const link = async () => {
-    const r = await app.run(() => api.packages.linkGenerator({ validityYears: years }));
-    if (r)
-      app.notify(
-        'Certificate for "' + r.name + '" saved' + (r.validUntil ? ' (valid until ' + r.validUntil.slice(0, 10) + ')' : '') + '. Import it in the generator under Settings > License.',
-        'success'
-      );
-  };
-  return (
-    <div className="col" style={{ gap: 6 }}>
-      <div className="muted small">
-        Open the generator's link request (.slspreq), then save the certificate (.slspcert) and import it in the generator. Build packages with the "license server" mode so
-        their .paukey files can be imported there.
-      </div>
-      <div className="row" style={{ gap: 8 }}>
-        <select className="select" style={{ maxWidth: 220 }} value={years} onChange={(e) => setYears(Number(e.target.value))}>
-          <option value={1}>Valid for 1 year</option>
-          <option value={3}>Valid for 3 years</option>
-          <option value={5}>Valid for 5 years</option>
-          <option value={0}>No end date</option>
-        </select>
-        <button className="btn sm" onClick={link}>
-          <KeyRound size={14} /> Link generator...
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function LicenseServerKey() {
-  const app = useApp();
-  const [fp, reload] = useLoad(() => api.packages.licenseServerKey(), [], null as string | null);
-  return (
-    <div className="col" style={{ gap: 6 }}>
-      <div className="mono small" style={{ wordBreak: 'break-all' }}>
-        {fp || 'Not imported (only needed for the license server mode)'}
-      </div>
-      <div>
-        <button className="btn sm" onClick={() => app.run(() => api.packages.importLicenseServerKey(), 'Key imported').then(reload)}>
-          <KeyRound size={14} /> Import public key (.pem)
-        </button>
-      </div>
-    </div>
-  );
-}
-
-function StorageSettings(props: { canEdit: boolean; quota: number; update: (p: Partial<AppSettings>) => void }) {
-  const app = useApp();
-  const [prefs, reload] = useLoad(() => api.settings.prefs(), [], null as Preferences | null);
-  const [stats] = useLoad(() => (app.can('media') ? api.media.stats() : Promise.resolve(null)), [], null as null | Awaited<ReturnType<typeof api.media.stats>>);
-  const rows: Array<[keyof StoragePaths, string, string]> = [
-    ['projects', 'Projects (database)', 'Changing it copies the database and restarts the editor.'],
-    ['media', 'Media library', 'Changing it copies the media files and restarts the editor.'],
-    ['packages', 'Built packages', 'New .pau files are written here.'],
-    ['backup', 'Backups', 'Backup archives are written here.']
-  ];
-  const choose = async (key: keyof StoragePaths) => {
-    if ((key === 'projects' || key === 'media') && !(await app.confirm({ title: 'Change folder', message: 'The data is copied to the new folder and the editor restarts. Continue?', confirmText: 'Choose folder' }))) return;
-    const dir = await app.run(() => api.settings.choosePath(key));
-    if (dir) reload();
-  };
-  return (
-    <div className="col" style={{ gap: 14 }}>
-      {prefs &&
-        rows.map(([key, label, hint]) => (
-          <div key={key} className="field">
-            <label>{label}</label>
-            <div className="input-with-btn">
-              <input className="input mono small" readOnly value={prefs.paths[key]} />
-              <button className="btn" title="Open" onClick={() => app.run(() => api.settings.openPath(key))}>
-                <FolderOpen size={16} />
-              </button>
-              {props.canEdit && (
-                <button className="btn" onClick={() => choose(key)}>
-                  Change…
-                </button>
-              )}
-            </div>
-            <div className="muted small">{hint}</div>
-          </div>
-        ))}
-      {stats && (
-        <div className="field">
-          <label>Media storage</label>
-          <div className="row small">
-            <span className="grow">
-              {formatBytes(stats.totalBytes)} used by {stats.totalCount} files
-            </span>
-            <span className="muted">quota</span>
-            <select className="select" style={{ width: 110 }} disabled={!props.canEdit} value={props.quota} onChange={(e) => props.update({ storageQuotaGb: Number(e.target.value) })}>
-              {[1, 2, 5, 10, 20, 50, 100].map((g) => (
-                <option key={g} value={g}>
-                  {g} GB
-                </option>
-              ))}
-            </select>
-          </div>
-          <div className="storage-bar">
-            <div style={{ width: Math.min(100, (stats.totalBytes / stats.quotaBytes) * 100) + '%' }} />
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
 
 function UsersSettings() {
   const app = useApp();
@@ -641,90 +494,6 @@ function BackupSettings() {
   );
 }
 
-function LogsSettings() {
-  const app = useApp();
-  const [log, reload] = useLoad(() => api.maintenance.auditLog(300), [], [] as Awaited<ReturnType<typeof api.maintenance.auditLog>>);
-  const [filter, setFilter] = useState('');
-  const shown = log.filter((l) => !filter || (l.username + ' ' + l.action + ' ' + l.entityType + ' ' + l.detail).toLowerCase().indexOf(filter.toLowerCase()) >= 0);
-  return (
-    <div className="col" style={{ gap: 16 }}>
-      <div className="grid cols-4" style={{ gap: 10 }}>
-        <button className="tile blue" onClick={() => app.run(() => api.maintenance.integrityCheck()).then((r) => r !== undefined && app.notify('Database check: ' + String(r), r === 'ok' ? 'success' : 'error'))}>
-          <ShieldCheck size={24} /> Check Database
-        </button>
-        <button className="tile green" onClick={() => app.run(() => api.maintenance.verifyMedia()).then((bad) => bad && app.notify(bad.length === 0 ? 'All media files are intact.' : bad.length + ' damaged file(s): ' + bad.slice(0, 5).join(', '), bad.length ? 'error' : 'success'))}>
-          <HardDrive size={24} /> Verify Media
-        </button>
-        <button
-          className="tile amber"
-          onClick={async () => {
-            if (await app.confirm({ title: 'Remove unused media', message: 'Delete every media file that no course, section, material or question uses?', confirmText: 'Remove', danger: true }))
-              app.run(() => api.maintenance.removeUnusedMedia()).then((n) => n !== undefined && app.notify(n + ' unused file(s) removed', 'success'));
-          }}
-        >
-          <Wrench size={24} /> Remove Unused Media
-        </button>
-        <button className="tile purple" onClick={() => app.run(() => api.maintenance.openDataFolder())}>
-          <FolderOpen size={24} /> Open Data Folder
-        </button>
-      </div>
-      {app.can('settings') && (
-        <div className="row">
-          <span className="grow muted small">Imported examination results can be cleared, e.g. at the end of a school year.</span>
-          <button
-            className="btn sm danger"
-            onClick={async () => {
-              if (await app.confirm({ title: 'Clear results', message: 'Delete all imported examination results?', confirmText: 'Clear', danger: true })) app.run(() => api.reports.clearResults(), 'Results cleared');
-            }}
-          >
-            Clear exam results
-          </button>
-        </div>
-      )}
-      <div>
-        <div className="row mb">
-          <div className="section-label grow" style={{ margin: 0 }}>
-            <ScrollText size={12} /> Activity log
-          </div>
-          <input className="input" style={{ width: 240 }} placeholder="Filter..." value={filter} onChange={(e) => setFilter(e.target.value)} />
-          <button className="btn sm" onClick={reload}>
-            Refresh
-          </button>
-        </div>
-        <div className="table-wrap" style={{ maxHeight: 420 }}>
-          <table className="table">
-            <thead>
-              <tr>
-                <th>Time</th>
-                <th>User</th>
-                <th>Action</th>
-                <th>Object</th>
-                <th>Detail</th>
-              </tr>
-            </thead>
-            <tbody>
-              {shown.map((l) => (
-                <tr key={l.id}>
-                  <td className="small muted" style={{ whiteSpace: 'nowrap' }}>
-                    {formatDateTime(l.at)}
-                  </td>
-                  <td className="small">{l.username}</td>
-                  <td>
-                    <Badge color={l.action === 'access_denied' || l.action === 'login_failed' ? 'red' : l.action === 'delete' ? 'amber' : 'gray'}>{l.action}</Badge>
-                  </td>
-                  <td className="small">{l.entityType}</td>
-                  <td className="small ellipsis" style={{ maxWidth: 320 }} title={l.detail}>
-                    {l.detail}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-  );
-}
 
 function About() {
   const [info] = useLoad(() => api.app.info(), [], null as null | Awaited<ReturnType<typeof api.app.info>>);

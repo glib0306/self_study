@@ -2,8 +2,8 @@
  * End-to-end self-test, started with `--self-test=<folder>`.
  *
  * Runs against a throw-away profile inside <folder>. A test publisher plays
- * the Problem Editor (link certificate, .pau packages with .paukey escrow
- * files). The test links the generator, imports packages, generates and
+ * the Problem Editor (.pau packages that carry their content key
+ * in the header, no link). The test imports packages, generates and
  * binds licenses, fulfils purchase requests and checks every issued QR text
  * the way a Learning Browser does (certificate chain, signature, course,
  * package, device, expiry; device-bound version 3 tokens unwrap only with the
@@ -16,18 +16,21 @@
  * Writes <folder>/self-test-report.json and exits 0 only if all steps passed.
  */
 import { BrowserWindow, nativeImage } from 'electron';
+import { createCipheriv, createDecipheriv, createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomBytes, scryptSync } from 'crypto';
 import * as fs from 'fs';
 import * as path from 'path';
 import { Writable } from 'stream';
 import * as QRCode from 'qrcode';
-import { IssuerLinkRequest, LICENSE_FORMAT_VERSION, LICENSE_FORMAT_VERSION_DEVICE_KEY, LICENSE_FORMAT_VERSION_QR_ONLY, licenseNeedsNumber } from '../shared/license';
+import { LICENSE_FORMAT_VERSION, LICENSE_QR_PREFIX_COMPACT, LICENSE_FORMAT_VERSION_DEVICE_KEY, LICENSE_FORMAT_VERSION_QR_ONLY, licenseNeedsNumber } from '../shared/license';
+import { CATALOG_FORMAT, CatalogBody, CatalogFile } from '../shared/catalog';
 import { aadFor, PAU_ENTRIES, PauCourseDocument, PauHeader } from '../shared/pau';
 import { Api, dispatch } from './api';
 import { Ctx } from './services/context';
 import { ContainerReader, decryptBackup, decryptStream, parseAnyLicenseToken, unwrapLicenseKey } from './services/pauCryptoAll';
 import { base64url, fromBase64url, newId } from './util/common';
-import { certificateFor, fullSyncFixture, makeDevice, makePublisher, Publisher, sampleDoc, signSyncFile, SyncFixture, syncFile, TestDevice, writePackage } from './testing/fixtures';
-import { generateDeviceKeys, issueLicenseToken, verify, verifyIssuerCertificate } from './services/pauCrypto';
+import { fullSyncFixture, makeDevice, makePublisher, Publisher, sampleDoc, signSyncFile, SyncFixture, syncFile, TestDevice, writePackage } from './testing/fixtures';
+import jsQR from 'jsqr';
+import { compactLicenseToken, expandLicenseToken, generateDeviceKeys, issueLicenseToken, licenseQrSegments, parseScoreCode, scoreCodeBytesToDigits, scoreCodeDigitsToBytes, scoreCodeQrSegments, verify, verifyIssuerCertificate } from './services/pauCrypto';
 import { MAX_SYNC_FILE_BYTES, STATUS_FILE_FORMAT, STATUS_FILE_VERSION, StatusFile, StatusFileBody, statusBlocks, SYNC_FILE_VERSION, SyncFile, syncFileName } from '../shared/syncfile';
 
 interface Step {
@@ -39,6 +42,23 @@ interface Step {
 
 function wait(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
+}
+
+/** Decodes a QR image after shrinking it (factor 0.4 of an 8 px module = 3.2 px), as a phone camera sees a screen. */
+function readShrunkQr(dataUrl: string, factor = 0.4): { text: string | null; width: number; readWidth: number } {
+  const img = nativeImage.createFromDataURL(dataUrl);
+  const small = img.resize({ width: Math.round(img.getSize().width * factor), quality: 'good' });
+  const sz = small.getSize();
+  const bgra = small.toBitmap();
+  const rgba = new Uint8ClampedArray(bgra.length);
+  for (let i = 0; i < bgra.length; i += 4) {
+    rgba[i] = bgra[i + 2];
+    rgba[i + 1] = bgra[i + 1];
+    rgba[i + 2] = bgra[i];
+    rgba[i + 3] = 255;
+  }
+  const read = jsQR(rgba, sz.width, sz.height);
+  return { text: read ? read.data : null, width: img.getSize().width, readWidth: sz.width };
 }
 
 export async function runSelfTest(dir: string, win: BrowserWindow, ctx: Ctx, api: Api): Promise<number> {
@@ -67,6 +87,25 @@ export async function runSelfTest(dir: string, win: BrowserWindow, ctx: Ctx, api
       const next = queue.shift();
       return typeof next === 'string' ? next : null;
     }
+  };
+
+  /** Reads the QR code in a 24-bit BMP written by writeQrBmp. */
+  const readBmpQr = (file: string) => {
+    const b = fs.readFileSync(file);
+    const w = b.readInt32LE(18);
+    const hgt = b.readInt32LE(22);
+    const rowBytes = Math.ceil((w * 3) / 4) * 4;
+    const rgba = new Uint8ClampedArray(w * hgt * 4);
+    for (let y = 0; y < hgt; y++)
+      for (let x = 0; x < w; x++) {
+        const o = 54 + (hgt - 1 - y) * rowBytes + x * 3;
+        const i = (y * w + x) * 4;
+        rgba[i] = b[o + 2];
+        rgba[i + 1] = b[o + 1];
+        rgba[i + 2] = b[o];
+        rgba[i + 3] = 255;
+      }
+    return jsQR(rgba, w, hgt);
   };
 
   const step = async <T>(name: string, fn: () => Promise<T> | T, describe?: (v: T) => string): Promise<T | null> => {
@@ -107,6 +146,16 @@ export async function runSelfTest(dir: string, win: BrowserWindow, ctx: Ctx, api
     expect(!image.isEmpty(), 'screenshot is empty (window was hidden)');
     fs.writeFileSync(path.join(shots, name + '.png'), image.toPNG());
   };
+  /** Decodes a QR code from the window pixels where it is shown (what a camera pointed at the screen sees), and checks it is drawn at 4 screen pixels per module. */
+  const readQrOnScreen = async (selector: string): Promise<{ text: string | null; crisp: boolean; px: number }> => {
+    const r = await js<{ x: number; y: number; w: number; h: number; natural: number; shown: number }>('(() => { const e = document.querySelector(' + JSON.stringify(selector) + '); e.scrollIntoView({ block: "center" }); const b = e.getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height, natural: e.naturalWidth, shown: e.clientWidth }; })()');
+    await wait(300);
+    const b = await js<{ x: number; y: number; w: number; h: number }>('(() => { const b = document.querySelector(' + JSON.stringify(selector) + ').getBoundingClientRect(); return { x: b.left, y: b.top, w: b.width, h: b.height }; })()');
+    const pad = 12;
+    const image = await win.webContents.capturePage({ x: Math.max(0, Math.floor(b.x - pad)), y: Math.max(0, Math.floor(b.y - pad)), width: Math.ceil(b.w + 2 * pad), height: Math.ceil(b.h + 2 * pad) });
+    const read = readShrunkQr(image.toDataURL(), 1);
+    return { text: read.text, crisp: r.natural === r.shown * 2, px: r.shown };
+  };
   const navigate = async (page: string, params?: Record<string, unknown>) => {
     let ok = false;
     for (let i = 0; i < 20 && !ok; i += 1) {
@@ -131,12 +180,13 @@ export async function runSelfTest(dir: string, win: BrowserWindow, ctx: Ctx, api
   const verifyLikeBrowser = async (token: string, deviceId: string, pkgFile: string, header: PauHeader, publisher: Publisher, legacyNumber?: string): Promise<string> => {
     const parsed = parseAnyLicenseToken(token, [{ fingerprint: publisher.fingerprint, der: publisher.publicDer }]);
     const p = parsed.payload;
-    expect(parsed.fingerprint === publisher.fingerprint && header.publisher.keyFingerprint === publisher.fingerprint, 'publisher differs');
+    expect(parsed.fingerprint === publisher.fingerprint, 'not signed by the generator');
     expect(p.c === header.course.id && p.p === header.packageId && p.k === header.encryption.keyId, 'license is for another package');
     if (p.t === 'm') expect(!!p.b && p.b.toUpperCase() === deviceId.toUpperCase(), 'license is for another device: ' + p.b);
     if (p.e) expect(new Date(p.e).getTime() > Date.now(), 'license expired');
     if (licenseNeedsNumber(p)) expect(p.v === LICENSE_FORMAT_VERSION && !!legacyNumber, 'version 1 license without its license number');
-    else expect(p.v === (p.t === 'm' ? LICENSE_FORMAT_VERSION_DEVICE_KEY : LICENSE_FORMAT_VERSION_QR_ONLY), 'unexpected license version ' + p.v + ' (' + p.t + ')');
+    // Device-bound: version 3 from a signed request, version 2 from a plain device ID (checked by its ID above).
+    else expect(p.v === LICENSE_FORMAT_VERSION_QR_ONLY || (p.t === 'm' && p.v === LICENSE_FORMAT_VERSION_DEVICE_KEY), 'unexpected license version ' + p.v + ' (' + p.t + ')');
     const cek = licenseNeedsNumber(p) ? unwrapLicenseKey(p, legacyNumber) : unwrapLicenseKey(p, undefined, p.v === LICENSE_FORMAT_VERSION_DEVICE_KEY ? device(deviceId).keys : null);
     const reader = await ContainerReader.open(pkgFile);
     try {
@@ -172,7 +222,6 @@ export async function runSelfTest(dir: string, win: BrowserWindow, ctx: Ctx, api
   await step('Role-based access: operator cannot manage keys, settings or courses', async () => {
     h.auth.logout();
     h.auth.login('operator1', 'Operator123');
-    await rejects(() => dispatch(api, ctx, 'keys.saveLinkRequest', []), /role/);
     await rejects(() => dispatch(api, ctx, 'settings.update', [{}]), /role/);
     await rejects(() => dispatch(api, ctx, 'packages.import', []), /role/);
     await dispatch(api, ctx, 'licenses.stats', []);
@@ -181,64 +230,41 @@ export async function runSelfTest(dir: string, win: BrowserWindow, ctx: Ctx, api
     h.auth.login('admin', 'Admin12345');
   });
 
-  /* ---------------- linking with the Problem Editor ---------------- */
-  const publisher = makePublisher();
+  /* ---------------- generator key (no link with the Problem Editor) ---------------- */
+  // The Problem Editor signs packages with its own key; everything the generator issues chains to the generator's own key.
+  const editorKey = makePublisher();
   const stranger = makePublisher();
-  const reqFile = path.join(fixtures, 'generator.slspreq');
-  const req = await step('Save link request for the Problem Editor', async () => {
-    queue.push(reqFile);
-    await h.keys.saveLinkRequest();
-    const r = JSON.parse(fs.readFileSync(reqFile, 'utf8')) as IssuerLinkRequest;
-    expect(r.format === 'slsp-issuer-request' && Buffer.from(r.issuerKey, 'base64').length === 91 && r.escrowKey.indexOf('BEGIN PUBLIC KEY') >= 0, 'bad link request');
-    expect(JSON.stringify(r).indexOf('PRIVATE') < 0, 'private key in link request');
-    return r;
-  }, (r) => r.name);
-  if (!req) return finish();
-  await step('Generation is refused before the generator is certified', () => rejects(() => api.keys.signer('x'), /Link this generator/));
-  await step('Certificates for another generator or tampered certificates are rejected', async () => {
-    const other = certificateFor(req, publisher, { issuerKey: makePublisherKeyB64() });
-    const f1 = path.join(fixtures, 'other.slspcert');
-    fs.writeFileSync(f1, JSON.stringify(other));
-    queue.push(f1);
-    await rejects(() => h.keys.importCertificate(), /another generator/);
-    const good = certificateFor(req, publisher);
-    const parts = good.certificate.split('.');
-    const forgedJson = JSON.parse(Buffer.from(parts[1].replace(/-/g, '+').replace(/_/g, '/'), 'base64').toString('utf8'));
-    forgedJson.c = null;
-    forgedJson.na = null;
-    const forged = Object.assign({}, good, { certificate: parts[0] + '.' + base64url(Buffer.from(JSON.stringify(forgedJson))) + '.' + parts[2] });
-    const f2 = path.join(fixtures, 'forged.slspcert');
-    fs.writeFileSync(f2, JSON.stringify(forged));
-    queue.push(f2);
-    await rejects(() => h.keys.importCertificate(), /not signed/);
-  });
-  await step('Import certificate signed by the Problem Editor', async () => {
-    const f = path.join(fixtures, 'generator.slspcert');
-    fs.writeFileSync(f, JSON.stringify(certificateFor(req, publisher)));
-    queue.push(f);
-    const s = await h.keys.importCertificate();
-    expect(!!s.certificate && s.certificate.state === 'valid' && s.certificate.publisherFingerprint === publisher.fingerprint, JSON.stringify(s.certificate));
-    return s.certificate ? s.certificate.validUntil : '';
-  }, (v) => 'valid until ' + String(v).slice(0, 10));
+  const publisher: Publisher = await step('Generator signs with its own key: no link request, no certificate import', () => {
+    const iss = api.keys.issuer();
+    const s = api.keys.status();
+    expect(!!s.certificate && s.certificate.state === 'valid' && s.certificate.publisherFingerprint === iss.fingerprint, JSON.stringify(s.certificate));
+    expect(api.keys.publisher().fingerprint === iss.fingerprint, 'trust root is not the generator key');
+    expect(!('saveLinkRequest' in h.keys) && !('importCertificate' in h.keys), 'link functions still offered');
+    return { privateKey: iss.key, publicDer: iss.der, fingerprint: iss.fingerprint };
+  }, (p) => p.fingerprint.slice(0, 16)) as Publisher;
+  if (!publisher) return finish();
 
   /* ---------------- course packages ---------------- */
-  const cp = await writePackage(path.join(fixtures, 'CP-101.pau'), sampleDoc('course-cp', 'Computer Programming', '1.0.0'), 1000000, publisher, req.escrowKey);
-  const java = await writePackage(path.join(fixtures, 'JAVA-101.pau'), sampleDoc('course-java', 'Java Basics', '1.0.0'), 1000000, publisher, req.escrowKey);
-  const db = await writePackage(path.join(fixtures, 'DB-101.pau'), sampleDoc('course-db', 'Database Design', '1.0.0'), 1000000, publisher, null);
-  const alien = await writePackage(path.join(fixtures, 'ALIEN.pau'), sampleDoc('course-alien', 'Other Publisher Course', '1.0.0'), 1000000, stranger, req.escrowKey);
+  const cp = await writePackage(path.join(fixtures, 'CP-101.pau'), sampleDoc('course-cp', 'Computer Programming', '1.0.0'), 1000000, editorKey, 'product');
+  const java = await writePackage(path.join(fixtures, 'JAVA-101.pau'), sampleDoc('course-java', 'Java Basics', '1.0.0'), 1000000, editorKey, 'product');
+  const db = await writePackage(path.join(fixtures, 'DB-101.pau'), sampleDoc('course-db', 'Database Design', '1.0.0'), 1000000, editorKey, null);
+  const alien = await writePackage(path.join(fixtures, 'ALIEN.pau'), sampleDoc('course-alien', 'Other Publisher Course', '1.0.0'), 1000000, stranger, 'product');
   const tampered = path.join(fixtures, 'TAMPERED.pau');
   const bytes = fs.readFileSync(java.file);
   const copy = Buffer.from(bytes);
-  copy[Math.floor(copy.length * 0.7)] ^= 0x33;
+  // Change the signed header (course title) when it is stored as is; otherwise flip a byte of the data.
+  const at = copy.indexOf('Java Basics');
+  if (at >= 0) copy[at + 10] = 0x7a;
+  else copy[Math.floor(copy.length * 0.7)] ^= 0x33;
   fs.writeFileSync(tampered, copy);
 
-  await step('Import packages: verified, key escrow unwrapped and proven', async () => {
-    const r = await api.packages.importDialog([cp.file, java.file, db.file, alien.file, tampered]);
+  await step('Import packages without a link: content key taken from the .pau itself, any editor', async () => {
+    const r = await api.packages.importDialog([tampered, cp.file, java.file, db.file, alien.file]);
     const byFile: Record<string, { ok: boolean; message: string }> = {};
     r.forEach((x) => (byFile[x.file] = x));
     expect(byFile['CP-101.pau'].ok && byFile['JAVA-101.pau'].ok, JSON.stringify(r));
-    expect(byFile['DB-101.pau'].ok && /without a key/.test(byFile['DB-101.pau'].message), 'package without key: ' + byFile['DB-101.pau'].message);
-    expect(!byFile['ALIEN.pau'].ok && /another publisher/.test(byFile['ALIEN.pau'].message), 'foreign package: ' + byFile['ALIEN.pau'].message);
+    expect(byFile['DB-101.pau'].ok && /no content key/.test(byFile['DB-101.pau'].message), 'package without key: ' + byFile['DB-101.pau'].message);
+    expect(byFile['ALIEN.pau'].ok, 'package of another editor: ' + byFile['ALIEN.pau'].message);
     expect(!byFile['TAMPERED.pau'].ok && /Integrity|archive|invalid/i.test(byFile['TAMPERED.pau'].message), 'tampered: ' + byFile['TAMPERED.pau'].message);
     return r.filter((x) => x.ok).length;
   }, (n) => n + ' imported');
@@ -247,19 +273,97 @@ export async function runSelfTest(dir: string, win: BrowserWindow, ctx: Ctx, api
     const rows = JSON.stringify(ctx.db.all('SELECT protected_cek FROM packages'));
     expect(rows.indexOf(cp.cek.toString('base64')) < 0 && rows.indexOf(cp.cek.toString('hex')) < 0, 'content key in plain text');
   });
-  await step('Licenses need the key file; .paukey for another package is rejected', async () => {
-    await rejects(() => h.licenses.generate({ packageId: db.header.packageId, kind: 'standard', quantity: 1, bindToDevice: true, format: 'SLSP-XXXX-XXXX' }), /key file/);
-    const wrong = path.join(fixtures, 'wrong.paukey');
-    fs.copyFileSync(cp.file.replace(/\.pau$/, '.paukey'), wrong);
-    await rejects(() => api.packages.importKey(db.header.packageId, wrong), /another package/);
+  await step('A package without a content key (old editor) cannot be licensed', async () => {
+    await rejects(() => h.licenses.generate({ packageId: db.header.packageId, kind: 'standard', quantity: 1, bindToDevice: true, format: 'SLSP-XXXX-XXXX' }), /rebuild/);
   });
-  await step('Late key import for a package (.paukey)', async () => {
-    const f = path.join(fixtures, 'DB-101.paukey');
-    const { writeEscrow } = await import('./testing/fixtures');
-    writeEscrow(f, req.escrowKey, db.header, db.headerBytes, db.cek, publisher);
-    const p = await api.packages.importKey(db.header.packageId, f);
-    expect(p.hasKey, 'key not stored');
+  await step('Export course list (.pcs): signed by the generator, lists every course that can be licensed', async () => {
+    h.packages.update(cp.header.packageId, { price: 30 });
+    const target = path.join(fixtures, 'courses.pcs');
+    queue.push(target);
+    const r = await h.packages.exportCatalog();
+    expect(!!r && r.file === target && r.courses === 3, JSON.stringify(r));
+    const f = JSON.parse(fs.readFileSync(target, 'utf8')) as CatalogFile;
+    expect(f.format === CATALOG_FORMAT && typeof f.body === 'string', 'envelope');
+    // Exactly what a Learning Explorer checks (also Android): the signed bytes as they are, the key they name.
+    const bytes = Buffer.from(f.body, 'base64');
+    const body = JSON.parse(bytes.toString('utf8')) as CatalogBody;
+    const key = Buffer.from(body.issuerKey, 'base64');
+    expect(body.format === CATALOG_FORMAT && body.issuerFingerprint === createHash('sha256').update(key).digest('hex') && body.issuerFingerprint === publisher.fingerprint, 'issuer');
+    expect(verify(bytes, Buffer.from(f.signature, 'base64'), key), 'signature');
+    const c = body.courses.find((x) => x.packageId === cp.header.packageId);
+    expect(!!c && c.headerSha256 === createHash('sha256').update(cp.headerBytes).digest('hex') && c.price === 30 && c.publisherFingerprint === editorKey.fingerprint, JSON.stringify(c));
+    expect(!body.courses.some((x) => x.packageId === db.header.packageId), 'package without key listed');
+    const forged = JSON.parse(JSON.stringify(body)) as CatalogBody;
+    forged.courses[0].price = 0;
+    expect(!verify(Buffer.from(JSON.stringify(forged), 'utf8'), Buffer.from(f.signature, 'base64'), key), 'forged list verifies');
+    expect(bytes.toString('utf8').indexOf('PRIVATE') < 0, 'private key in course list');
+    return body.courses.map((x) => x.code).join(', ');
+  }, (s) => s);
+  await step('Course list for selected courses only: licenses are accepted only for the listed courses', async () => {
+    const target = path.join(fixtures, 'courses-cp.pcs');
+    queue.push(target);
+    const r = await h.packages.exportCatalog([cp.header.packageId]);
+    const body = JSON.parse(Buffer.from((JSON.parse(fs.readFileSync(target, 'utf8')) as CatalogFile).body, 'base64').toString('utf8')) as CatalogBody;
+    expect(!!r && r.courses === 1 && body.courses.length === 1 && body.courses[0].packageId === cp.header.packageId, JSON.stringify(r));
   });
+  await step('Organisation key: courses wrapped for this generator or an imported organisation key import; others are refused with a clear message', async () => {
+    const list = h.keys.organizationKeys();
+    expect(list.length === 1 && list[0].own, 'own key ' + JSON.stringify(list));
+    // Public key for the Problem Editor.
+    const pubFile = path.join(fixtures, 'office.slsporg');
+    queue.push(pubFile);
+    await h.keys.exportOrganizationKey();
+    const pub = JSON.parse(fs.readFileSync(pubFile, 'utf8')) as { format: string; publicKey: string; fingerprint: string };
+    const pubDer = Buffer.from(pub.publicKey, 'base64');
+    expect(pub.format === 'slsp-organization-key' && pub.fingerprint === list[0].fingerprint && createHash('sha256').update(pubDer).digest('hex') === pub.fingerprint, 'public file');
+    expect(fs.readFileSync(pubFile, 'utf8').indexOf('PRIVATE') < 0, 'private key in the public file');
+    const own = await writePackage(path.join(fixtures, 'ORG-OWN.pau'), sampleDoc('course-org-own', 'Organisation Course', '1.0.0'), 1000000, editorKey, { organizationKeyDer: pubDer });
+    // Another organisation's key, handed over in a password-protected transfer file.
+    const other = generateKeyPairSync('rsa', { modulusLength: 3072 });
+    const otherDer = other.publicKey.export({ type: 'spki', format: 'der' }) as Buffer;
+    const foreign = await writePackage(path.join(fixtures, 'ORG-OTHER.pau'), sampleDoc('course-org-other', 'Partner Course', '1.0.0'), 1000000, editorKey, { organizationKeyDer: otherDer });
+    const before = await api.packages.importDialog([own.file, foreign.file]);
+    expect(before[0].ok && /^Imported$/.test(before[0].message), 'own organisation: ' + before[0].message);
+    expect(!before[1].ok && /another organisation key/.test(before[1].message), 'foreign organisation: ' + before[1].message);
+    const salt = randomBytes(16);
+    const iv = randomBytes(12);
+    const c = createCipheriv('aes-256-gcm', scryptSync('Partner-pass1', salt, 32, { N: 16384, r: 8, p: 1 }), iv);
+    c.setAAD(Buffer.from('slsp-organization-key-transfer'));
+    const data = Buffer.concat([c.update(Buffer.from(other.privateKey.export({ type: 'pkcs8', format: 'pem' }) as string, 'utf8')), c.final()]);
+    const transfer = path.join(fixtures, 'partner.slsporgkey');
+    fs.writeFileSync(
+      transfer,
+      JSON.stringify({
+        format: 'slsp-organization-key-transfer', formatVersion: 1, name: 'Partner School', fingerprint: createHash('sha256').update(otherDer).digest('hex'),
+        salt: salt.toString('base64'), iv: iv.toString('base64'), data: data.toString('base64'), tag: c.getAuthTag().toString('base64'), createdAt: new Date().toISOString()
+      })
+    );
+    queue.push(transfer);
+    await rejects(() => h.keys.importOrganizationTransfer('wrong-password'), /password is wrong/);
+    queue.push(transfer);
+    const added = await h.keys.importOrganizationTransfer('Partner-pass1');
+    expect(!!added && added.name === 'Partner School' && h.keys.organizationKeys().length === 2, 'transfer import');
+    const after = await api.packages.importDialog([foreign.file]);
+    expect(after[0].ok && after[0].package!.hasKey, 'foreign course after the key import: ' + after[0].message);
+    // This generator's own key for another generator: opens with the password, matches the public key.
+    const out = path.join(fixtures, 'office.slsporgkey');
+    queue.push(out);
+    await h.keys.exportOrganizationTransfer('Office-pass1');
+    const t = JSON.parse(fs.readFileSync(out, 'utf8')) as { salt: string; iv: string; data: string; tag: string };
+    const d = createDecipheriv('aes-256-gcm', scryptSync('Office-pass1', Buffer.from(t.salt, 'base64'), 32, { N: 16384, r: 8, p: 1 }), Buffer.from(t.iv, 'base64'));
+    d.setAAD(Buffer.from('slsp-organization-key-transfer'));
+    d.setAuthTag(Buffer.from(t.tag, 'base64'));
+    const pem = Buffer.concat([d.update(Buffer.from(t.data, 'base64')), d.final()]).toString('utf8');
+    const outDer = createPublicKey(createPrivateKey(pem)).export({ type: 'spki', format: 'der' }) as Buffer;
+    expect(createHash('sha256').update(outDer).digest('hex') === pub.fingerprint, 'transfer file does not hold this generator key');
+    await rejects(() => h.keys.exportOrganizationTransfer('short'), /at least 8/);
+    h.keys.removeOrganizationKey(added!.fingerprint);
+    expect(h.keys.organizationKeys().length === 1, 'not removed');
+    // Keep the later course counts as they were.
+    h.packages.remove(own.header.packageId);
+    h.packages.remove(foreign.header.packageId);
+    return 'own + partner';
+  }, (s) => String(s));
 
   /* ---------------- license generation ---------------- */
   const batch = await step('Generate 100 device-bound licenses (QR issued when bound)', async () => {
@@ -291,11 +395,56 @@ export async function runSelfTest(dir: string, win: BrowserWindow, ctx: Ctx, api
     await rejects(() => unwrapLicenseKey(p0), /.+/);
     return out[0] + '; ' + (d0.token as string).length + ' chars';
   }, (s) => s);
+  await step('Save QR: the license QR is saved as a BMP and a PNG image that decode to the compact token', async () => {
+    const d = api.licenses.list({ page: 1, pageSize: 200 }).rows.map((x) => api.licenses.detail(x.id)).find((x) => !!x.token) as { id: string; token: string };
+    const bmp = path.join(fixtures, 'license-qr.bmp');
+    queue.push(bmp);
+    expect((await h.licenses.saveQrImage(d.id)) === bmp, 'not saved');
+    const b = fs.readFileSync(bmp);
+    expect(b.toString('ascii', 0, 2) === 'BM' && b.readUInt16LE(28) === 24 && b.readUInt32LE(2) === b.length, 'not a 24-bit BMP');
+    const w = b.readInt32LE(18);
+    const hgt = b.readInt32LE(22);
+    const read = readBmpQr(bmp);
+    expect(!!read && read.data === compactLicenseToken(d.token), 'the BMP did not decode to the compact token');
+    const png = path.join(fixtures, 'license-qr-saved.png');
+    queue.push(png);
+    await h.licenses.saveQrImage(d.id);
+    expect(fs.readFileSync(png).slice(1, 4).toString('ascii') === 'PNG' && readShrunkQr('data:image/png;base64,' + fs.readFileSync(png).toString('base64'), 1).text === read!.data, 'the PNG did not decode');
+    return 'BMP ' + w + 'x' + hgt + ' px, ' + b.length + ' bytes';
+  }, (s) => s);
   await step('Institution (floating) licenses get a QR for any device', async () => {
     const r = await h.licenses.generate({ packageId: java.header.packageId, kind: 'institution', quantity: 2, bindToDevice: false, format: 'SLSP-XXXX-XXXX' });
     const d = await api.licenses.detail(r.licenseIds[0]);
     expect(r.qrCodes === 2 && !d.machineBound, 'floating');
     return verifyLikeBrowser(d.token as string, 'HW-ANYDEVICE001', java.file, java.header, publisher);
+  }, (s) => s);
+  await step('License QR codes are compact (SLSP3, numeric mode): small QR version, read when shrunk, expand to the same token', async () => {
+    const out: string[] = [];
+    const trusted = [{ fingerprint: publisher.fingerprint, der: publisher.publicDer }];
+    const rows = (api.licenses.list({ page: 1, pageSize: 200 }).rows as Array<{ id: string }>).map((x) => api.licenses.detail(x.id)).filter((d) => !!d.token);
+    const version = (d: { token: string | null }) => parseAnyLicenseToken(d.token as string, trusted).payload.v;
+    // Largest kind first: a device-bound license for a signed request (version 3), then one for any device.
+    const kinds = [rows.find((d) => version(d) === LICENSE_FORMAT_VERSION_DEVICE_KEY), rows.find((d) => version(d) === LICENSE_FORMAT_VERSION_QR_ONLY)].filter(Boolean) as typeof rows;
+    expect(kinds.length === 2, 'license kinds to check: ' + kinds.length);
+    for (const d of kinds) {
+      const token = d.token as string;
+      const compact = compactLicenseToken(token);
+      expect(compact.indexOf(LICENSE_QR_PREFIX_COMPACT + '.') === 0 && /^SLSP3\.[0-9]+$/.test(compact), 'not compact: ' + compact.slice(0, 12));
+      expect(expandLicenseToken(compact) === token, 'compact form does not expand to the token');
+      const before = QRCode.create(token, { errorCorrectionLevel: 'L' }).version;
+      const after = QRCode.create(licenseQrSegments(token) as any, { errorCorrectionLevel: 'L' }).version; // eslint-disable-line @typescript-eslint/no-explicit-any
+      expect(after <= 16 && after < before, 'QR version ' + before + ' -> ' + after);
+      const shown = await h.licenses.detail(d.id);
+      const r = readShrunkQr(shown.qrDataUrl as string);
+      expect(r.text === compact, 'the shrunken license QR did not decode');
+      const v = h.licenses.verifyToken(r.text as string);
+      expect(v.valid && !!v.license && v.license.id === d.id, 'scanned compact token not verified: ' + v.message);
+      // One wrong digit is refused, never mistaken for another license.
+      const broken = compact.slice(0, -3) + ((Number(compact.slice(-3, -2)) + 1) % 10) + compact.slice(-2);
+      expect(!h.licenses.verifyToken(broken).valid, 'altered compact token accepted');
+      out.push(token.slice(0, 5) + ' v' + before + '->v' + after + ' (' + r.width + ' px, read at ' + r.readWidth + ' px)');
+    }
+    return out.join('; ');
   }, (s) => s);
   await step('Invalid generation options are rejected', async () => {
     await rejects(() => h.licenses.generate({ packageId: cp.header.packageId, kind: 'standard', quantity: 1, format: 'SLSP-XXXX' }), /at least 8/);
@@ -303,10 +452,10 @@ export async function runSelfTest(dir: string, win: BrowserWindow, ctx: Ctx, api
     await rejects(() => h.licenses.generate({ packageId: cp.header.packageId, kind: 'standard', quantity: 1, validUntil: '2020-01-01', format: 'SLSP-XXXX-XXXX' }), /past/);
     await rejects(() => h.licenses.generate({ packageId: cp.header.packageId, kind: 'standard', quantity: 1, requests: ['not a request'], format: 'SLSP-XXXX-XXXX' }), /not a valid license request/);
   });
-  await step('Device IDs alone, unsigned (SLSP-REQ1), forged and mismatched requests are refused', async () => {
+  await step('Unsigned (SLSP-REQ1), forged, mismatched and repeated requests are refused', async () => {
     const gen = (requests: string[], packageId = cp.header.packageId) => h.licenses.generate({ packageId, kind: 'standard', quantity: 2, bindToDevice: true, requests, format: 'SLSP-XXXX-XXXX' });
     const before = Number(ctx.db.scalar('SELECT COUNT(*) FROM licenses'));
-    const bare = await rejects(() => gen(['HW-9C4A2E7B1D8F']), /device ID alone/);
+    const twice = await rejects(() => gen(['HW-9C4A2E7B1D8F', 'hw-9c4a2e7b1d8f']), /listed twice/);
     const legacyBody = { v: 1, c: cp.header.course.id, p: cp.header.packageId, m: 'HW-9C4A2E7B1D8F', t: cp.header.course.title, at: new Date().toISOString() };
     await rejects(() => gen(['SLSP-REQ1.' + base64url(Buffer.from(JSON.stringify(legacyBody), 'utf8'))]), /older Learning Explorer/);
     // Changing the device ID inside a signed request breaks its signature.
@@ -315,10 +464,30 @@ export async function runSelfTest(dir: string, win: BrowserWindow, ctx: Ctx, api
     forgedBody.m = 'HW-0A0A0A0A0A0A';
     await rejects(() => gen([parts[0] + '.' + base64url(Buffer.from(JSON.stringify(forgedBody), 'utf8')) + '.' + parts[2]]), /signature is invalid/);
     await rejects(() => gen([requestCode('HW-F0F0F0F0F0F0', java.header)]), /another course package/);
-    await rejects(() => gen([requestCode('HW-F0F0F0F0F0F0', cp.header), requestCode('HW-F0F0F0F0F0F0', cp.header)]), /same device/);
+    await rejects(() => gen([requestCode('HW-F0F0F0F0F0F0', cp.header), requestCode('HW-F0F0F0F0F0F0', cp.header)]), /listed twice/);
     expect(Number(ctx.db.scalar('SELECT COUNT(*) FROM licenses')) === before, 'licenses created by a refused batch');
-    return bare;
+    return twice;
   }, (m) => m);
+  await step('Plain device ID (HW-...): generate, issue from the QR card and re-bind give QR-only version 2 licenses for that device', async () => {
+    const r = await h.licenses.generate({ packageId: cp.header.packageId, kind: 'standard', quantity: 2, bindToDevice: true, requests: ['hw-d1d1d1d1d1d1'], format: 'SLSP-XXXX-XXXX' });
+    expect(r.generated === 2 && r.qrCodes === 1, JSON.stringify(r));
+    const d = await api.licenses.detail(r.licenseIds[0]);
+    const p = JSON.parse(fromBase64url((d.token as string).split('.')[1]).toString('utf8'));
+    expect(d.bindId === 'HW-D1D1D1D1D1D1' && d.status === 'activated' && p.v === 2 && p.t === 'm' && p.b === 'HW-D1D1D1D1D1D1', JSON.stringify(p));
+    await verifyLikeBrowser(d.token as string, 'HW-D1D1D1D1D1D1', cp.file, cp.header, publisher);
+    await rejects(() => verifyLikeBrowser(d.token as string, 'HW-000000000000', cp.file, cp.header, publisher));
+    await rejects(() => Promise.resolve(h.licenses.inspectRequest('HW-D2D2D2D2D2D2')), /course package/);
+    const info = h.licenses.inspectRequest('HW-D2D2D2D2D2D2', cp.header.packageId);
+    expect(info.packageKnown && info.deviceId === 'HW-D2D2D2D2D2D2' && info.packageId === cp.header.packageId, JSON.stringify(info));
+    // (fulfilRequest would take the oldest free license of the package, which later steps use: bind this batch's own one.)
+    const issued = api.licenses.bind(r.licenseIds[1], ' HW-D2D2D2D2D2D2\r\n', { studentId: null });
+    expect(issued.bindId === 'HW-D2D2D2D2D2D2' && issued.status === 'activated', 'plain device ID not bound');
+    const moved = api.licenses.bind(r.licenseIds[0], 'HW-D3D3D3D3D3D3', { studentId: null, rebind: true });
+    const mp = JSON.parse(fromBase64url((await api.licenses.detail(moved.id)).token!.split('.')[1]).toString('utf8'));
+    expect(mp.v === 2 && mp.b === 'HW-D3D3D3D3D3D3', 'rebind by device ID');
+    api.licenses.remove(r.licenseIds);
+    return p.b;
+  }, (b) => 'bound to ' + b);
 
   /* ---------------- purchase requests and binding ---------------- */
   const student = await step('Add student', () => h.students.create({ name: 'Alice Chen', email: 'alice@example.org' }), (s) => s.studentNo);
@@ -347,7 +516,6 @@ export async function runSelfTest(dir: string, win: BrowserWindow, ctx: Ctx, api
   await step('Bind, re-bind and blocked devices', async () => {
     const ids = spare();
     const target = ids[5];
-    await rejects(() => api.licenses.bind(target, 'HW-1234ABCD5678', { studentId: null }), /device ID alone/);
     const d = api.licenses.bind(target, requestCode('HW-1234ABCD5678', cp.header), { studentId: null });
     expect(d.bindId === 'HW-1234ABCD5678' && d.status === 'activated', 'bind');
     await rejects(() => api.licenses.bind(target, requestCode('HW-8765DCBA4321', cp.header), { studentId: null }), /already bound/);
@@ -376,8 +544,10 @@ export async function runSelfTest(dir: string, win: BrowserWindow, ctx: Ctx, api
     h.auth.logout();
     h.auth.login('admin', 'Admin12345');
     expect(!h.students.resetDeviceKeys(row.id).keysAt, 'keys not reset');
-    // Without keys, a bound license cannot be re-issued (new expiry) until the device sends a request.
-    await rejects(() => h.licenses.update(id, { validUntil: new Date(Date.now() + 90 * 86400000).toISOString().slice(0, 10) }), /no device key/);
+    // Without keys, a re-issued license (new expiry) is bound by the device ID only (version 2).
+    const byId = h.licenses.update(id, { validUntil: new Date(Date.now() + 90 * 86400000).toISOString().slice(0, 10) });
+    const bp = parseAnyLicenseToken(byId.token as string, [{ fingerprint: publisher.fingerprint, der: publisher.publicDer }]).payload;
+    expect(bp.v === LICENSE_FORMAT_VERSION_QR_ONLY && bp.b === devId, 'not re-issued by device ID: v' + bp.v);
     const again = api.licenses.bind(id, requestCode(devId, cp.header), { studentId: null });
     await verifyLikeBrowser(again.token as string, devId, cp.file, cp.header, publisher);
     // The old installation's keys no longer open the new QR text.
@@ -410,7 +580,9 @@ export async function runSelfTest(dir: string, win: BrowserWindow, ctx: Ctx, api
     const rows = ctx.db.all<{ id: string; token: string; number: string }>('SELECT id, token, number FROM licenses WHERE token IS NOT NULL');
     expect(rows.length >= 7, 'tokens ' + rows.length);
     const payloads = rows.map((x) => parseAnyLicenseToken(x.token, trusted).payload);
-    expect(payloads.every((p) => p.v === (p.t === 'm' ? LICENSE_FORMAT_VERSION_DEVICE_KEY : LICENSE_FORMAT_VERSION_QR_ONLY) && !licenseNeedsNumber(p)), 'issued license versions: ' + payloads.map((p) => p.t + p.v).join(','));
+    // Bound: version 3 (signed request) or version 2 (plain device ID); any device: version 2.
+    expect(payloads.every((p) => (p.v === LICENSE_FORMAT_VERSION_QR_ONLY || (p.t === 'm' && p.v === LICENSE_FORMAT_VERSION_DEVICE_KEY)) && !licenseNeedsNumber(p)), 'issued license versions: ' + payloads.map((p) => p.t + p.v).join(','));
+    expect(payloads.some((p) => p.v === LICENSE_FORMAT_VERSION_DEVICE_KEY), 'no version 3 license checked');
     expect(payloads.some((p) => p.v === LICENSE_FORMAT_VERSION_QR_ONLY), 'no floating license checked');
     expect(rows.every((x) => x.token.indexOf(x.number) < 0), 'license number inside a QR text');
     rows.forEach((x) => expect(!api.licenses.detail(x.id).needsNumber, 'needsNumber set for ' + x.number));
@@ -773,66 +945,289 @@ export async function runSelfTest(dir: string, win: BrowserWindow, ctx: Ctx, api
     return m;
   }, (m) => m);
 
+  /* ---------------- score codes ---------------- */
+  const trustedPub = [{ fingerprint: publisher.fingerprint, der: publisher.publicDer }];
+  await step('Cracked device (HX- ID): course and score codes refused; an unlock code (100 points = 1 USD) for its HW- ID is issued', async () => {
+    const hx = 'HX-0A1B2C3D4E5F';
+    await rejects(() => h.licenses.issueForDevice({ packageIds: [java.header.packageId], deviceId: hx }), /CRACKED DEVICE/);
+    await rejects(() => h.scoreCodes.create({ deviceId: hx, points: 100 }), /CRACKED DEVICE/);
+    await rejects(() => h.scoreCodes.createUnlock({ deviceId: hx }), /Points/);
+    const u = await h.scoreCodes.createUnlock({ deviceId: hx, points: 300, currency: 'USD' });
+    const p = parseScoreCode(u.code, trustedPub).payload;
+    expect(p.b === 'HW-0A1B2C3D4E5F' && p.u === '#unlock' && p.pts === 300 && u.deviceId === hx && u.points === 300 && u.price === 3 && u.currency === 'USD', JSON.stringify({ p, u: { d: u.deviceId, pts: u.points, price: u.price } }));
+    return u.code.length + ' digits';
+  }, (s) => s);
+  await step('Score codes: signed for one device and student, chained to the publisher', async () => {
+    const r = await h.scoreCodes.create({ deviceId: 'hw-5e1f7e57a001', username: 'alice', points: 150, note: 'self-test' });
+    const { payload, issuer } = parseScoreCode(r.code, trustedPub);
+    expect(payload.b === 'HW-5E1F7E57A001' && payload.u === 'alice' && payload.pts === 150 && payload.id === r.id, JSON.stringify(payload));
+    expect(r.qrDataUrl.indexOf('data:image/png;base64,') === 0, 'no QR image');
+    await rejects(() => parseScoreCode(r.code, [{ fingerprint: stranger.fingerprint, der: stranger.publicDer }]));
+    expect(/^SLSPS2\.[0-9]+$/.test(r.code) && /^[A-Za-z0-9_-]{12}$/.test(r.id), 'not a compact code: ' + r.code.slice(0, 20));
+    const bytes = scoreCodeDigitsToBytes(r.code.slice('SLSPS2.'.length))!;
+    bytes.writeUInt16BE(1000, 2 + 16);
+    await rejects(() => parseScoreCode('SLSPS2.' + scoreCodeBytesToDigits(bytes), trustedPub), /signature is invalid/);
+    // The QR uses numeric mode and stays small; the shown image still reads when shrunk to about 3.2 pixels per module (SLSPS1 codes do not).
+    const version = QRCode.create(scoreCodeQrSegments(r.code) as any, { errorCorrectionLevel: 'L' }).version; // eslint-disable-line @typescript-eslint/no-explicit-any
+    expect(version <= 12, 'QR version ' + version);
+    const read = readShrunkQr(r.qrDataUrl);
+    expect(read.text === r.code, 'the shrunken QR image did not decode');
+    const any = await h.scoreCodes.create({ deviceId: 'HW-5E1F7E57A001', points: 20 });
+    expect(parseScoreCode(any.code, trustedPub).payload.u === null, 'username should be empty');
+    const listed = (await dispatch(api, ctx, 'scoreCodes.list', [])) as ReturnType<typeof h.scoreCodes.list>;
+    // Two score codes plus the unlock code of the cracked-device step.
+    expect(listed.length === 3 && listed.some((x) => x.id === r.id && x.issuedBy.length > 0), 'not listed');
+    return issuer.name + ', +' + payload.pts + ' for ' + payload.b + ', QR version ' + version + ' (' + read.width + ' px, read at ' + read.readWidth + ' px)';
+  }, (s) => s);
+  await step('Score codes: invalid device ID, points and username are refused', async () => {
+    const m = [
+      await rejects(() => h.scoreCodes.create({ deviceId: 'PC-1234', points: 10 })),
+      await rejects(() => h.scoreCodes.create({ deviceId: 'HW-5E1F7E57A001', points: 0 })),
+      await rejects(() => h.scoreCodes.create({ deviceId: 'HW-5E1F7E57A001', points: 1001 })),
+      await rejects(() => h.scoreCodes.create({ deviceId: 'HW-5E1F7E57A001', points: 2.5 })),
+      await rejects(() => h.scoreCodes.create({ deviceId: 'HW-5E1F7E57A001', username: 'bad name!', points: 10 }))
+    ];
+    expect(h.scoreCodes.list().length === 3, 'a refused code was stored');
+    return m;
+  }, (m) => m.join(' | '));
+
+  await step('Courses flow: course price, machine ID → one BMP license QR per course; sales report', async () => {
+    h.packages.update(java.header.packageId, { price: 49 });
+    h.packages.update(cp.header.packageId, { price: 30 });
+    const dir = path.join(fixtures, 'issued-qr');
+    fs.mkdirSync(dir, { recursive: true });
+    queue.push(dir);
+    const r = await h.licenses.issueForDevice({ packageIds: [java.header.packageId, cp.header.packageId], deviceId: 'HW-1A2B3C4D5E6F' });
+    expect(!!r && r.folder === dir && r.files.length === 2, 'files ' + JSON.stringify(r));
+    for (const f of r!.files) {
+      const read = readBmpQr(f.file);
+      expect(!!read, 'BMP not readable: ' + f.file);
+      const v = h.licenses.verifyToken(read!.data);
+      expect(v.valid && v.deviceId === 'HW-1A2B3C4D5E6F' && !!v.license && v.license.number === f.number, 'BMP license invalid: ' + JSON.stringify(v));
+    }
+    const priced = h.licenses.list({ page: 1, pageSize: 200, search: r!.files[0].number }).rows[0];
+    expect(!!priced && priced.price === 49, 'course price not used: ' + JSON.stringify(priced));
+    await rejects(() => h.licenses.issueForDevice({ packageIds: [java.header.packageId], deviceId: 'not-a-machine' }));
+    const sales = h.reports.generate({ type: 'sales', range: 'all' });
+    expect(sales.columns.join(',') === 'Month,Course,Machine ID,Licenses sold,Currency,Amount', 'sales columns: ' + sales.columns.join(','));
+    expect(sales.rows.some((x) => String(x[1]).indexOf('Java') >= 0 && x[2] === 'HW-1A2B3C4D5E6F' && Number(x[5]) >= 49), 'sales report: ' + JSON.stringify(sales.rows));
+    return r!.files.map((f) => path.basename(f.file)).join(', ');
+  }, (s) => s);
+  await step('Delete course package: licenses and sales are kept, no new QR, importing it again restores it', async () => {
+    // Without licenses the package is removed completely.
+    h.packages.remove(db.header.packageId);
+    expect(!h.packages.list().some((p) => p.id === db.header.packageId), 'package without licenses still listed');
+    // With licenses: hidden, its key erased, its licenses and sales stay.
+    const id = java.header.packageId;
+    const licensesBefore = h.licenses.list({ packageId: id, pageSize: 200 }).total;
+    expect(licensesBefore > 0, 'the Java package should have licenses here');
+    h.packages.remove(id);
+    expect(!h.packages.list().some((p) => p.id === id), 'deleted package still listed');
+    expect(h.licenses.list({ packageId: id, pageSize: 200 }).total === licensesBefore, 'licenses of the deleted package were lost');
+    const sales = h.reports.generate({ type: 'sales', range: 'all' });
+    expect(sales.rows.some((x) => String(x[1]).indexOf('Java') >= 0), 'sales of the deleted package were lost');
+    await rejects(() => h.licenses.issueForDevice({ packageIds: [id], deviceId: 'HW-1A2B3C4D5E6F' }));
+    await rejects(() => h.packages.remove(id), /not found/);
+    queue.push(path.join(fixtures, 'after-delete.pcs'));
+    const catalog = await h.packages.exportCatalog();
+    expect(!!catalog && catalog.courses === h.packages.list().filter((p) => p.status === 'active' && p.hasKey).length, 'course list counts a deleted package');
+    // Importing the same .pau again brings it back with its licenses.
+    const again = await api.packages.importDialog([java.file]);
+    expect(again.length === 1 && again[0].ok, 'import again failed: ' + JSON.stringify(again));
+    const back = h.packages.list().filter((p) => p.id === id)[0];
+    expect(!!back && back.status === 'active' && back.hasKey && back.licenses === licensesBefore, 'not restored: ' + JSON.stringify(back));
+    const qrDir = path.join(fixtures, 'qr-after-import');
+    fs.mkdirSync(qrDir, { recursive: true });
+    queue.push(qrDir);
+    const r = await h.licenses.issueForDevice({ packageIds: [id], deviceId: 'HW-1A2B3C4D5E6F' });
+    expect(!!r && r.files.length === 1, 'no QR after importing again');
+    return licensesBefore + ' license(s) kept';
+  }, (s) => s);
   /* ---------------- screens ---------------- */
   await reload();
-  const pages = ['dashboard', 'generate', 'licenses', 'courses', 'students', 'reports', 'settings', 'about'];
+  const pages = ['courses', 'scoreCodes', 'reports', 'settings', 'about'];
   for (let i = 0; i < pages.length; i += 1) {
     await step('Screen: ' + pages[i], async () => {
       await navigate(pages[i]);
       await screenshot(String(i + 1).padStart(2, '0') + '-' + pages[i]);
     });
   }
-  await step('Screen: generate with batch result', async () => {
-    await navigate('generate', { packageId: java.header.packageId });
-    await js('(() => { const q = document.querySelector("[data-testid=quantity]"); return !!q; })()');
-    await js('document.querySelector("[data-testid=generate-btn]").click(), true');
-    await wait(2500);
-    const ok = await js<boolean>('!!document.querySelector("[data-testid=batch-result]")');
-    expect(ok, 'no batch result shown');
-    await screenshot('09-generate-result');
+  await step('Screen: Courses page creates the license QR (BMP) for a machine ID', async () => {
+    await navigate('courses');
+    await wait(600);
+    const before = h.licenses.stats().total;
+    await js('(() => { const c = Array.from(document.querySelectorAll("[data-testid=select-course]")).filter((x) => !x.disabled)[0]; c.click(); return true; })()');
+    await js(
+      '(() => { const el = document.querySelector("[data-testid=machine-id]"); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, "HW-0A0B0C0D0E0F"); el.dispatchEvent(new Event("input", { bubbles: true })); return true; })()'
+    );
+    await wait(300);
+    const dir = path.join(fixtures, 'screen-qr');
+    fs.mkdirSync(dir, { recursive: true });
+    queue.push(dir);
+    await js('document.querySelector("[data-testid=create-qr]").click(), true');
+    let done = false;
+    for (let i = 0; i < 20 && !done; i += 1) {
+      await wait(300);
+      done = await js<boolean>('!!document.querySelector("[data-testid=issued]")');
+    }
+    expect(done, 'no result shown: ' + (await js<string>('(document.querySelector(".toasts") || {}).textContent || ""')));
+    expect(h.licenses.stats().total === before + 1, 'expected one new license');
+    const files = fs.readdirSync(dir).filter((f) => f.endsWith('.bmp'));
+    expect(files.length === 1, 'files ' + files.join(','));
+    const read = readBmpQr(path.join(dir, files[0]));
+    expect(!!read && h.licenses.verifyToken(read.data).valid, 'the saved BMP does not hold a valid license');
+    await screenshot('09-courses-issue');
+    // The course price is edited in the table and saved when the field is left (the table order is the screen's, not list()'s).
+    await js(
+      '(() => { const el = document.querySelector("[data-testid=course-price]"); el.focus(); Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set.call(el, "12.5"); el.dispatchEvent(new Event("input", { bubbles: true })); return true; })()'
+    );
+    // Leave the field after React has taken the typed value (blurring in the same tick can save the old one).
+    await wait(300);
+    await js('(() => { document.querySelector("[data-testid=course-price]").blur(); return true; })()');
+    let priced = false;
+    for (let i = 0; i < 15 && !priced; i += 1) {
+      await wait(200);
+      priced = h.packages.list().some((p) => p.price === 12.5);
+    }
+    expect(priced, 'course price not saved from the table: ' + h.packages.list().map((p) => p.price).join(','));
+    const actions = await js<string>('Array.from(document.querySelectorAll("[data-testid=courses] tbody td:last-child button")).map((b) => b.title).join(",")');
+    expect(actions.split(',').every((x) => x === 'Delete'), 'row actions other than Delete: ' + actions);
+    return files[0];
+  }, (f) => f);
+  await step('Screen: create a score code', async () => {
+    await navigate('scoreCodes');
+    const set = (name: string, value: string) =>
+      js(
+        '(() => { const el = document.querySelector("input[name=' + name + ']"); const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value").set; set.call(el, ' +
+          JSON.stringify(value) +
+          '); el.dispatchEvent(new Event("input", { bubbles: true })); return true; })()'
+      );
+    await set('deviceId', 'HW-5E1F7E57A001');
+    expect(!(await js<boolean>('!!document.querySelector("input[name=username]")')), 'the student username field is still shown');
+    // 500 points = 1 USD: the price fills in the points and the points fill in the price.
+    const field = (name: string) => js<string>('document.querySelector("input[name=' + name + ']").value');
+    await set('price', '1.2');
+    await wait(200);
+    expect((await field('points')) === '600', 'price 1.2 should give 600 points, got ' + (await field('points')));
+    await set('points', '250');
+    await wait(300);
+    expect((await field('price')) === '0.5', '250 points should cost 0.5, got ' + (await field('price')));
+    const scoreBmp = path.join(fixtures, 'score-screen.bmp');
+    queue.push(scoreBmp);
+    await js('document.querySelector("[data-testid=create-score-code]").click(), true');
+    let ok = false;
+    for (let i = 0; i < 20 && !ok; i += 1) {
+      await wait(300);
+      ok = await js<boolean>('!!document.querySelector("[data-testid=score-code-result] img")');
+    }
+    expect(ok, 'no score code shown');
+    const newest = h.scoreCodes.list()[0];
+    expect(newest.points === 250 && newest.price === 0.5 && parseScoreCode(newest.code, trustedPub).payload.pts === 250, JSON.stringify(newest));
+    for (let i = 0; i < 10 && !fs.existsSync(scoreBmp); i += 1) await wait(300);
+    const read = fs.existsSync(scoreBmp) ? readBmpQr(scoreBmp) : null;
+    expect(!!read && parseScoreCode(read.data, trustedPub).payload.pts === 250, 'the score code BMP was not saved or does not decode');
+    const ss = h.reports.generate({ type: 'score_sales', range: 'all' });
+    expect(ss.rows.some((x) => x[1] === 'HW-5E1F7E57A001' && Number(x[3]) === 250 && Number(x[5]) === 0.5), 'score sales report: ' + JSON.stringify(ss.rows));
+    // A cracked (HX-) machine ID: the unlock code costs 100 points = 1 USD.
+    await set('deviceId', 'HX-5E1F7E57A001');
+    await wait(300);
+    expect((await field('price')) === '2.5', 'unlock: 250 points should cost 2.5, got ' + (await field('price')));
+    await set('points', '300');
+    await wait(300);
+    expect((await field('price')) === '3', 'unlock: 300 points should cost 3, got ' + (await field('price')));
+    const rate = await js<string>('document.querySelector("[data-testid=score-rate]").textContent');
+    expect(/^100 points/.test(rate) && !(await js<boolean>('!!document.querySelector("[data-testid=create-score-code]")')), 'rate hint: ' + rate);
+    await screenshot('17b-unlock-code-form');
+    const unlockBmp = path.join(fixtures, 'unlock-screen.bmp');
+    queue.push(unlockBmp);
+    await js('document.querySelector("[data-testid=create-unlock-code]").click(), true');
+    let unlocked = false;
+    for (let i = 0; i < 20 && !unlocked; i += 1) {
+      await wait(300);
+      unlocked = h.scoreCodes.list()[0].username === '#unlock';
+    }
+    const un = h.scoreCodes.list()[0];
+    expect(unlocked && un.points === 300 && un.price === 3 && un.deviceId === 'HX-5E1F7E57A001' && parseScoreCode(un.code, trustedPub).payload.pts === 300, JSON.stringify(un));
+    for (let i = 0; i < 10 && !fs.existsSync(unlockBmp); i += 1) await wait(300);
+    const ur = fs.existsSync(unlockBmp) ? readBmpQr(unlockBmp) : null;
+    expect(!!ur && parseScoreCode(ur.data, trustedPub).payload.u === '#unlock', 'the unlock code BMP was not saved or does not decode');
+    await wait(600);
+    await screenshot('17-score-codes');
+    return newest.points;
+  }, (p) => '+' + p + ' created from the UI');
+  await step('Screen: menu has Courses, Licenses & Sync, Score Codes, Reports, Settings, About', async () => {
+    await navigate('reports');
+    await wait(500);
+    const menu = await js<string>('Array.from(document.querySelectorAll("nav, aside")).map((e) => e.textContent).join(" ")');
+    expect(['Students & Devices', 'Dashboard', 'Generate License', 'Manage Licenses'].every((x) => menu.indexOf(x) < 0), 'removed pages still in the menu: ' + menu);
+    expect(menu.indexOf('Licenses & Sync') >= 0, 'Licenses & Sync missing from the menu: ' + menu);
   });
-  await step('Screen: license details with QR', async () => {
-    const id = spare()[5];
-    await navigate('licenses', { licenseId: id });
-    await wait(800);
-    const ok = await js<boolean>('!!document.querySelector("[data-testid=license-qr]")');
-    expect(ok, 'QR not shown');
-    await screenshot('10-license-detail');
+  await step('Screen: Licenses & Sync deactivates and re-activates a license, imports progress and exports the status file', async () => {
+    await navigate('licenses');
+    let rows = 0;
+    for (let i = 0; i < 20 && !rows; i += 1) {
+      await wait(250);
+      rows = await js<number>('document.querySelectorAll("[data-testid=license-row]").length');
+    }
+    expect(rows > 0, 'no license rows');
+    const id = await js<string>('(function () { var r = document.querySelector("[data-testid=license-row][data-status=activated], [data-testid=license-row][data-status=issued]"); return r ? r.getAttribute("data-id") : ""; })()');
+    expect(!!id, 'no active license in the table');
+    const statusOf = () => String(ctx.db.scalar('SELECT status FROM licenses WHERE id = :id', { id }));
+    const button = (which: string) => 'document.querySelector("[data-testid=license-row][data-id=\\"' + id + '\\"] [data-testid=' + which + ']").click(), true';
+    await js(button('license-deactivate'));
+    let status = '';
+    for (let i = 0; i < 20 && status !== 'deactivated'; i += 1) {
+      await wait(250);
+      status = statusOf();
+    }
+    expect(status === 'deactivated', 'not deactivated from the UI: ' + status);
+    await wait(500);
+    await screenshot('18-licenses-sync');
+    await js(button('license-activate'));
+    for (let i = 0; i < 20 && status === 'deactivated'; i += 1) {
+      await wait(250);
+      status = statusOf();
+    }
+    expect(status !== 'deactivated', 'not re-activated from the UI');
+    const statusFile = path.join(fixtures, 'ui-status.slspstatus');
+    queue.push(statusFile);
+    await js('document.querySelector("[data-testid=export-status]").click(), true');
+    for (let i = 0; i < 20 && !fs.existsSync(statusFile); i += 1) await wait(250);
+    expect(fs.existsSync(statusFile) && (JSON.parse(fs.readFileSync(statusFile, 'utf8')) as StatusFile).format === STATUS_FILE_FORMAT, 'status file not exported from the UI');
+    queue.push([]);
+    await js('document.querySelector("[data-testid=import-sync]").click(), true');
+    await wait(500);
+    expect(await js<boolean>('!!document.querySelector("[data-testid=synced-students]")'), 'synchronized students not listed');
   });
-  await step('Screen: students devices tab', async () => {
-    await navigate('students');
-    await js('document.querySelector("[data-testid=devices-tab]").click(), true');
-    await wait(800);
-    const synced = await js<boolean>('document.body.textContent.indexOf("HW-5E1F7E57A001") >= 0 && document.body.textContent.indexOf("Alice phone") >= 0');
-    expect(synced, 'synced devices not listed');
-    await screenshot('11-devices');
-  });
-  await step('Screen: students synced from devices', async () => {
-    await js('document.querySelector("[data-testid=synced-tab]").click(), true');
-    await wait(1000);
-    const ok = await js<boolean>('!!document.querySelector("[data-testid=synced-table]") && document.body.textContent.indexOf("Alice Chen") >= 0');
-    expect(ok, 'synced students not shown');
-    await screenshot('11b-synced-students');
-  });
-  await step('Screen: settings license tab', async () => {
+  await step('Screen: settings license tab (organisation key)', async () => {
     await navigate('settings', { tab: 'license' });
+    let shown = false;
+    for (let i = 0; i < 20 && !shown; i += 1) {
+      await wait(250);
+      shown = await js<boolean>('!!document.querySelector("[data-testid=export-org-key]") && document.querySelectorAll("[data-testid=org-key-row]").length === 1');
+    }
+    expect(shown, 'organisation key card missing');
     await screenshot('12-settings-license');
   });
   await step('Screen: report table', async () => {
     await navigate('reports');
-    await js('document.querySelector("[data-testid=view-report]").click(), true');
-    await wait(1200);
+    await wait(800);
+    expect(await js<boolean>('!!document.querySelector("[data-testid=report-table] table")'), 'no course sales table');
     await screenshot('13-report');
+    await js('document.querySelector("[data-testid=report-score-sales]").click(), true');
+    await wait(1000);
+    expect(await js<boolean>('document.querySelector("[data-testid=report-table]").textContent.indexOf("HW-5E1F7E57A001") >= 0'), 'score sales not shown');
+    await screenshot('13b-report-score-sales');
   });
   await step('Screen: dark theme and Chinese', async () => {
     h.settings.update({ theme: 'dark' });
     await reload();
-    await navigate('dashboard');
-    await screenshot('14-dashboard-dark');
+    await navigate('courses');
+    await screenshot('14-courses-dark');
     h.settings.update({ theme: 'light', language: 'zh-CN' });
     await reload();
-    await navigate('licenses');
-    await screenshot('15-licenses-zh');
+    await navigate('reports');
+    await screenshot('15-reports-zh');
     h.settings.update({ language: 'en' });
   });
   await step('Sign-in errors from the main process are shown in Chinese', async () => {
@@ -865,10 +1260,6 @@ export async function runSelfTest(dir: string, win: BrowserWindow, ctx: Ctx, api
     await screenshot('16-login');
   });
   return finish();
-
-  function makePublisherKeyB64(): string {
-    return makePublisher().publicDer.toString('base64');
-  }
 
   function finish(): number {
     const failed = steps.filter((s) => !s.ok);

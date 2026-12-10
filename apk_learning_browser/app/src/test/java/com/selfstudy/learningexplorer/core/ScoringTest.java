@@ -118,20 +118,13 @@ public class ScoringTest {
             assertEquals(c.toString(), c.getInt("points"), r.examPoints(c.getDouble("percent"), c.getBoolean("passed"), c.getDouble("passing")));
         }
         assertEquals(500, ScoreRules.INITIAL_SCORE);
+        // Fixed rules, the same as the Windows Learning Explorer: the score stays within -100..1000.
+        assertEquals(def.getInt("minScore"), r.minScore);
+        assertEquals(def.getInt("maxScore"), r.maxScore);
+        assertEquals(-100, r.minScore);
         assertEquals(1000, r.clamp(5000));
-        try {
-            ScoreRules.validate(new JSONObject().put("minScore", 900).put("maxScore", 100), r);
-            fail("min > max accepted");
-        } catch (UserException expected) {
-            // ok
-        }
-        try {
-            ScoreRules.validate(new JSONObject().put("minScore", 600), r);
-            fail("range without 500 accepted");
-        } catch (UserException expected) {
-            // ok
-        }
-        assertEquals(7, ScoreRules.validate(new JSONObject().put("sectionCompleted", 7), r).sectionCompleted);
+        assertEquals(-100, r.clamp(-5000));
+        assertEquals(1, ScoreCode.MIN_TO_STUDY);
     }
 
     @Test

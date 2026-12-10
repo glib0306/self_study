@@ -17,6 +17,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { CourseCounts } from '../../shared/browser';
 import { Asset } from '../../shared/domain';
+import { CATALOG_FORMAT_VERSION, MAX_CATALOG_BYTES, readCatalogFile } from '../../shared/catalog';
 import { aadFor, PAU_ENTRIES, PAU_FORMAT, PAU_FORMAT_VERSION, PauCourseDocument, PauHeader } from '../../shared/pau';
 import { newId, nowIso, parseJson, safeFileName, UserError } from '../util/common';
 import { activity, audit, Ctx } from './context';
@@ -39,9 +40,34 @@ export interface PackageRow {
   size: number;
   sha256: string;
   headerJson: string;
+  /** SHA-256 of the signed header bytes (null for packages imported before course lists). */
+  headerSha256: string | null;
   metaJson: string | null;
   importedAt: string;
 }
+
+/** A course listed by an imported course list (.pcs). */
+export interface CatalogCourseRow {
+  packageId: string;
+  courseId: string;
+  title: string;
+  code: string;
+  version: number;
+  versionLabel: string;
+  fileName: string;
+  size: number;
+  headerSha256: string;
+  publisherFp: string;
+  issuerFp: string;
+  issuerName: string;
+  price: number | null;
+  currency: string;
+  folder: string;
+  importedAt: string;
+}
+
+const CATALOG_SELECT =
+  'SELECT package_id AS packageId, course_id AS courseId, title, code, version, version_label AS versionLabel, file_name AS fileName, size, header_sha256 AS headerSha256, publisher_fp AS publisherFp, issuer_fp AS issuerFp, issuer_name AS issuerName, price, currency, folder, imported_at AS importedAt FROM catalog_courses';
 
 export interface CourseMeta {
   code: string;
@@ -55,13 +81,14 @@ export interface CourseMeta {
 }
 
 const PACKAGE_SELECT =
-  'SELECT id, course_id AS courseId, course_title AS courseTitle, version, key_id AS keyId, publisher_fp AS publisherFp, file_path AS filePath, file_name AS fileName, size, sha256, header_json AS headerJson, meta_json AS metaJson, imported_at AS importedAt FROM packages';
+  'SELECT id, course_id AS courseId, course_title AS courseTitle, version, key_id AS keyId, publisher_fp AS publisherFp, file_path AS filePath, file_name AS fileName, size, sha256, header_json AS headerJson, header_sha256 AS headerSha256, meta_json AS metaJson, imported_at AS importedAt FROM packages';
 
 export interface VerifiedPackage {
   header: PauHeader;
   fingerprint: string;
   publicKey: string;
   fileSha256: string;
+  headerSha256: string;
   size: number;
 }
 
@@ -126,7 +153,7 @@ export async function verifyPackageFile(file: string): Promise<VerifiedPackage> 
     }
     const extra = reader.names().filter((n) => !listed.has(n) && n.slice(-1) !== '/');
     if (extra.length > 0) throw new UserError('Integrity check failed: unexpected entry ' + extra[0]);
-    return { header, fingerprint, publicKey: der.toString('base64'), fileSha256: await fileSha256(file), size };
+    return { header, fingerprint, publicKey: der.toString('base64'), fileSha256: await fileSha256(file), headerSha256: sha256Hex(headerBytes), size };
   } finally {
     reader.close();
   }
@@ -181,6 +208,13 @@ export class LibraryService {
 
   setKeyProvider(keys: KeyProvider): void {
     this.keys = keys;
+  }
+
+  private lockReason: () => string | null = () => null;
+
+  /** Device lock (services/integrity.ts): while it returns a message, no course opens. */
+  setLockCheck(check: () => string | null): void {
+    this.lockReason = check;
   }
 
   /* ---------------- publishers ---------------- */
@@ -246,6 +280,152 @@ export class LibraryService {
     audit(this.ctx, 'untrust', 'publisher', fingerprint.slice(0, 16));
   }
 
+  /**
+   * The generator whose course list names exactly this package (same package id
+   * and header), if that generator is trusted; its licenses then open the package.
+   */
+  catalogIssuer(pkg: PackageRow): string | null {
+    if (!pkg.headerSha256) return null;
+    const fp = this.ctx.db.scalar(
+      'SELECT c.issuer_fp FROM catalog_courses c JOIN publishers p ON p.fingerprint = c.issuer_fp WHERE c.package_id = :id AND c.header_sha256 = :h',
+      { id: pkg.id, h: pkg.headerSha256 }
+    );
+    return fp ? String(fp) : null;
+  }
+
+  /** A package opens when its publisher is trusted or a trusted course list names it. */
+  packageTrusted(pkg: PackageRow): boolean {
+    return this.isTrusted(pkg.publisherFp) || !!this.catalogIssuer(pkg);
+  }
+
+  /** True when the license signer `fingerprint` listed this installed package in a course list. */
+  catalogIssuedBy(packageId: string, fingerprint: string): boolean {
+    const pkg = this.ctx.db.get<PackageRow>(PACKAGE_SELECT + ' WHERE id = :id', { id: packageId });
+    return !!pkg && this.catalogIssuer(pkg) === fingerprint;
+  }
+
+  /* ---------------- course lists (.pcs) ---------------- */
+
+  /**
+   * Imports a course list exported by the QR License Number Generator: checks
+   * its signature, trusts the generator key and remembers the listed courses
+   * (replacing the earlier list of the same generator).
+   */
+  importCatalog(file: string): { issuerName: string; issuerFingerprint: string; courses: number } {
+    if (path.extname(file).toLowerCase() !== '.pcs') throw new UserError('Please choose a .pcs course list.');
+    if (fs.statSync(file).size > MAX_CATALOG_BYTES) throw new UserError('The course list is too large.');
+    const f = readCatalogFile(parseJson<unknown>(fs.readFileSync(file, 'utf8'), null));
+    if (!f) throw new UserError('This is not a course list (.pcs) of the QR License Number Generator.');
+    const b = f.body;
+    if (b.formatVersion !== CATALOG_FORMAT_VERSION) throw new UserError('Unsupported course list version ' + b.formatVersion + '. Please update Learning Explorer.');
+    const key = Buffer.from(String(b.issuerKey || ''), 'base64');
+    if (sha256Hex(key) !== String(b.issuerFingerprint || '').toLowerCase()) throw new UserError('The course list is damaged (generator key mismatch).');
+    let ok = false;
+    try {
+      ok = verify(f.bytes, Buffer.from(f.signature, 'base64'), key);
+    } catch (e) {
+      ok = false;
+    }
+    if (!ok) throw new UserError('The course list signature is invalid (the file was modified or damaged).');
+    const courses = Array.isArray(b.courses) ? b.courses : [];
+    for (const c of courses) {
+      if (!c || !ID_PATTERN.test(String(c.packageId)) || !ID_PATTERN.test(String(c.courseId)) || !/^[0-9a-f]{64}$/.test(String(c.headerSha256)) || typeof c.version !== 'number')
+        throw new UserError('The course list contains an invalid course entry.');
+    }
+    const issuerName = String(b.issuerName || 'QR License Number Generator').slice(0, 100);
+    const fp = this.addPublisher(key, issuerName + ' (course list)', 'file');
+    const folder = path.dirname(path.resolve(file));
+    this.ctx.db.tx(() => {
+      this.ctx.db.run('DELETE FROM catalog_courses WHERE issuer_fp = :f', { f: fp });
+      for (const c of courses) {
+        this.ctx.db.run(
+          'INSERT OR REPLACE INTO catalog_courses (package_id, course_id, title, code, version, version_label, file_name, size, header_sha256, publisher_fp, issuer_fp, issuer_name, price, currency, folder, imported_at) ' +
+            'VALUES (:id, :c, :t, :code, :v, :vl, :fn, :size, :h, :pfp, :ifp, :iname, :price, :cur, :folder, :now)',
+          {
+            id: c.packageId,
+            c: c.courseId,
+            t: String(c.title || '').slice(0, 200),
+            code: String(c.code || '').slice(0, 50),
+            v: c.version,
+            vl: String(c.versionLabel || '').slice(0, 30),
+            fn: path.basename(String(c.fileName || '')),
+            size: Number(c.size) || 0,
+            h: c.headerSha256,
+            pfp: String(c.publisherFingerprint || '').toLowerCase(),
+            ifp: fp,
+            iname: issuerName,
+            price: typeof c.price === 'number' && isFinite(c.price) ? c.price : null,
+            cur: String(c.currency || '').slice(0, 8),
+            folder,
+            now: nowIso()
+          }
+        );
+      }
+    });
+    this.lockAll();
+    audit(this.ctx, 'import', 'catalog', fp.slice(0, 16), issuerName + ' (' + courses.length + ' courses)');
+    activity(this.ctx, 'import', 'Imported course list', issuerName + ': ' + courses.length + ' course(s)');
+    return { issuerName, issuerFingerprint: fp, courses: courses.length };
+  }
+
+  /** Courses of the imported course lists, with what is installed on this device. */
+  catalog(): Array<CatalogCourseRow & { installed: 'this' | 'other' | null }> {
+    return this.ctx.db.all<CatalogCourseRow>(CATALOG_SELECT + ' ORDER BY title, version').map((c) => {
+      const p = this.findPackage(c.courseId);
+      return Object.assign(c, { installed: !p ? null : p.id === c.packageId ? ('this' as const) : ('other' as const) });
+    });
+  }
+
+  /** Finds the .pau of a listed course next to its course list (by file name, then by header). */
+  private async findCatalogFile(c: CatalogCourseRow, extraFolders: string[]): Promise<string | null> {
+    const folders = [c.folder].concat(extraFolders).filter((d, i, a) => !!d && a.indexOf(d) === i && fs.existsSync(d));
+    const matches = async (f: string) => {
+      try {
+        return (await verifyPackageFile(f)).headerSha256 === c.headerSha256;
+      } catch (e) {
+        return false;
+      }
+    };
+    for (const d of folders) {
+      const named = path.join(d, c.fileName);
+      if (c.fileName && fs.existsSync(named) && (await matches(named))) return named;
+    }
+    for (const d of folders) {
+      const files = fs.readdirSync(d).filter((n) => n.toLowerCase().endsWith('.pau'));
+      for (const n of files) if (n !== c.fileName && (await matches(path.join(d, n)))) return path.join(d, n);
+    }
+    return null;
+  }
+
+  /** Installs the chosen courses of the course lists from the .pau files beside them. */
+  async installFromCatalog(packageIds: string[], extraFolders: string[] = []): Promise<Array<{ packageId: string; title: string; ok: boolean; message: string }>> {
+    const out: Array<{ packageId: string; title: string; ok: boolean; message: string }> = [];
+    for (const id of packageIds) {
+      const c = this.ctx.db.get<CatalogCourseRow>(CATALOG_SELECT + ' WHERE package_id = :id', { id: String(id) });
+      if (!c) {
+        out.push({ packageId: String(id), title: '', ok: false, message: 'Not in a course list.' });
+        continue;
+      }
+      try {
+        const installed = this.findPackage(c.courseId);
+        if (installed && installed.id === c.packageId) {
+          out.push({ packageId: c.packageId, title: c.title, ok: true, message: 'Already installed' });
+          continue;
+        }
+        const file = await this.findCatalogFile(c, extraFolders);
+        if (!file) {
+          out.push({ packageId: c.packageId, title: c.title, ok: false, message: c.fileName + ' was not found next to the course list. Put the .pau files in the same folder as the .pcs file.' });
+          continue;
+        }
+        await this.importFile(file);
+        out.push({ packageId: c.packageId, title: c.title, ok: true, message: 'Installed' });
+      } catch (e) {
+        out.push({ packageId: c.packageId, title: c.title, ok: false, message: (e as Error).message });
+      }
+    }
+    return out;
+  }
+
   /* ---------------- packages ---------------- */
 
   packages(): PackageRow[] {
@@ -298,7 +478,7 @@ export class LibraryService {
     this.ctx.db.tx(() => {
       if (existing) this.ctx.db.run('DELETE FROM packages WHERE id = :id', { id: existing.id });
       this.ctx.db.run(
-        'INSERT INTO packages (id, course_id, course_title, version, key_id, publisher_fp, file_path, file_name, size, sha256, header_json, imported_at) VALUES (:id, :c, :t, :v, :k, :fp, :path, :name, :size, :sha, :h, :now)',
+        'INSERT INTO packages (id, course_id, course_title, version, key_id, publisher_fp, file_path, file_name, size, sha256, header_json, header_sha256, imported_at) VALUES (:id, :c, :t, :v, :k, :fp, :path, :name, :size, :sha, :h, :hs, :now)',
         {
           id: h.packageId,
           c: h.course.id,
@@ -311,6 +491,7 @@ export class LibraryService {
           size: v.size,
           sha: v.fileSha256,
           h: JSON.stringify(h),
+          hs: v.headerSha256,
           now: nowIso()
         }
       );
@@ -330,7 +511,7 @@ export class LibraryService {
       title: h.course.title,
       packageId: h.packageId,
       replaced: !!existing,
-      untrustedPublisher: this.isTrusted(v.fingerprint) ? null : { fingerprint: v.fingerprint }
+      untrustedPublisher: this.packageTrusted(this.packageFor(h.course.id)) ? null : { fingerprint: v.fingerprint }
     };
   }
 
@@ -368,7 +549,9 @@ export class LibraryService {
     const cached = this.loaded.get(courseId);
     const pkg = this.packageFor(courseId);
     if (cached && cached.packageId === pkg.id) return cached.doc;
-    if (!this.isTrusted(pkg.publisherFp)) throw new UserError('The publisher of this course is not trusted yet. Confirm the publisher on the My Courses page.');
+    const locked = this.lockReason();
+    if (locked) throw new UserError(locked);
+    if (!this.packageTrusted(pkg)) throw new UserError('The publisher of this course is not trusted yet. Import the course list (.pcs) or confirm the publisher on the My Courses page.');
     if (!this.keys) throw new UserError('License service unavailable.');
     const key = this.keys.contentKey(courseId);
     const doc = await this.decryptCourse(pkg, key);

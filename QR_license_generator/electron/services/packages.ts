@@ -17,10 +17,12 @@ import * as path from 'path';
 import { Writable } from 'stream';
 import { CoursePackage, PackageStatus } from '../../shared/generator';
 import { aadFor, PAU_ENTRIES, PAU_FORMAT, PAU_FORMAT_VERSION, PAU_KEY_EXTENSION, PauCourseDocument, PauHeader, PauKeyEscrow } from '../../shared/pau';
-import { nowIso, parseJson, requireId, requireOneOf, optionalText, UserError } from '../util/common';
+import { nowIso, parseJson, requireId, requireOneOf, optionalText, safeFileName, UserError } from '../util/common';
+import { CATALOG_EXTENSION, CATALOG_FORMAT, CATALOG_FORMAT_VERSION, CatalogBody, CatalogFile, makeCatalogFile } from '../../shared/catalog';
+import { PRODUCT_ESCROW_FINGERPRINT } from './productKey';
 import { activity, audit, Ctx, requirePermission } from './context';
 import { KeyService } from './keys';
-import { ContainerReader, decryptStream, sha256Hex, verify } from './pauCrypto';
+import { ContainerReader, decryptStream, sha256Hex, sign, verify } from './pauCrypto';
 
 const ID_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -44,11 +46,13 @@ interface PackageRow {
   publisherFp: string;
   status: PackageStatus;
   notes: string;
+  price: number | null;
   importedAt: string;
+  deletedAt: string | null;
 }
 
 const SELECT =
-  'SELECT id, course_id AS courseId, title, code, version, version_label AS versionLabel, file_name AS fileName, stored_path AS storedPath, size, header_json AS headerJson, key_id AS keyId, protected_cek AS protectedCek, publisher_fp AS publisherFp, status, notes, imported_at AS importedAt FROM packages';
+  'SELECT id, course_id AS courseId, title, code, version, version_label AS versionLabel, file_name AS fileName, stored_path AS storedPath, size, header_json AS headerJson, key_id AS keyId, protected_cek AS protectedCek, publisher_fp AS publisherFp, status, notes, price, imported_at AS importedAt, deleted_at AS deletedAt FROM packages';
 
 export interface VerifiedPackage {
   header: PauHeader;
@@ -125,7 +129,7 @@ export class PackageService {
   constructor(private ctx: Ctx, private keys: KeyService, private settings: () => { packageDir: string; copyPackages: boolean }) {}
 
   private rows(): PackageRow[] {
-    return this.ctx.db.all<PackageRow>(SELECT + ' ORDER BY imported_at DESC');
+    return this.ctx.db.all<PackageRow>(SELECT + ' WHERE deleted_at IS NULL ORDER BY imported_at DESC');
   }
 
   row(id: string): PackageRow {
@@ -149,6 +153,7 @@ export class PackageService {
       status: r.status,
       importedAt: r.importedAt,
       notes: r.notes,
+      price: r.price === null || r.price === undefined ? null : Number(r.price),
       hasKey: !!r.protectedCek,
       licenses: counts[r.id] || 0
     };
@@ -172,7 +177,7 @@ export class PackageService {
     for (const f of files) {
       try {
         const p = await this.importFile(f);
-        out.push({ file: path.basename(f), ok: true, message: p.hasKey ? 'Imported with its content key' : 'Imported without a key file (.paukey): licenses cannot be generated yet', package: p });
+        out.push({ file: path.basename(f), ok: true, message: p.hasKey ? 'Imported' : 'Imported, but the package has no content key: rebuild it with the current Problem Editor', package: p });
       } catch (e) {
         out.push({ file: path.basename(f), ok: false, message: (e as Error).message });
       }
@@ -182,18 +187,19 @@ export class PackageService {
 
   async importFile(file: string, keyFile?: string): Promise<CoursePackage> {
     if (path.extname(file).toLowerCase() !== '.pau') throw new UserError('Please choose a .pau course package.');
-    const publisher = this.keys.publisher();
     const v = await verifyPackageFile(file);
-    if (v.fingerprint !== publisher.fingerprint) throw new UserError('This package was published by another publisher than the one this generator is certified for.');
     const h = v.header;
-    if (this.ctx.db.scalar('SELECT 1 FROM packages WHERE id = :id', { id: h.packageId })) throw new UserError('This package is already imported.');
+    // A deleted package (kept only for its licenses) may be imported again.
+    const existing = this.ctx.db.get<{ deletedAt: string | null }>('SELECT deleted_at AS deletedAt FROM packages WHERE id = :id', { id: h.packageId });
+    if (existing && !existing.deletedAt) throw new UserError('This package is already imported.');
+    // The content key travels in the signed header (Problem Editor 0.2+); older packages had a .paukey file.
     const escrowFile = keyFile || file.replace(/\.pau$/i, PAU_KEY_EXTENSION);
     let cek: Buffer | null = null;
     let doc: PauCourseDocument | null = null;
-    if (fs.existsSync(escrowFile)) {
-      cek = this.readEscrow(escrowFile, v, publisher.der);
-      doc = await decryptCourse(file, h, cek);
-    }
+    // Product key, this organisation's key, or another organisation key imported in Settings > License.
+    if (h.escrow) cek = this.keys.unwrapHeader(h.escrow);
+    else if (fs.existsSync(escrowFile)) cek = this.readEscrow(escrowFile, v, Buffer.from(h.publisher.publicKey, 'base64'));
+    if (cek) doc = await decryptCourse(file, h, cek);
     const s = this.settings();
     let stored: string | null = null;
     if (s.copyPackages) {
@@ -202,9 +208,14 @@ export class PackageService {
       fs.copyFileSync(file, stored);
     }
     const label = doc && doc.course.versionLabel ? doc.course.versionLabel : versionLabel(h.course.version);
+    if (existing) this.ctx.db.run('DELETE FROM packages WHERE id = :id AND NOT EXISTS (SELECT 1 FROM licenses WHERE package_id = :id)', { id: h.packageId });
+    const restore = existing && !!this.ctx.db.scalar('SELECT 1 FROM packages WHERE id = :id', { id: h.packageId });
     this.ctx.db.run(
-      'INSERT INTO packages (id, course_id, title, code, version, version_label, file_name, stored_path, size, header_json, key_id, protected_cek, publisher_fp, status, imported_at) ' +
-        "VALUES (:id, :c, :t, :code, :v, :vl, :fn, :sp, :size, :h, :k, :cek, :fp, 'active', :now)",
+      restore
+        ? 'UPDATE packages SET course_id = :c, title = :t, code = :code, version = :v, version_label = :vl, file_name = :fn, stored_path = :sp, size = :size, header_json = :h, key_id = :k, ' +
+            "protected_cek = :cek, publisher_fp = :fp, status = 'active', imported_at = :now, deleted_at = NULL WHERE id = :id"
+        : 'INSERT INTO packages (id, course_id, title, code, version, version_label, file_name, stored_path, size, header_json, key_id, protected_cek, publisher_fp, status, imported_at) ' +
+          "VALUES (:id, :c, :t, :code, :v, :vl, :fn, :sp, :size, :h, :k, :cek, :fp, 'active', :now)",
       {
         id: h.packageId,
         c: h.course.id,
@@ -239,7 +250,7 @@ export class PackageService {
     }
     const header = JSON.parse(r.headerJson) as PauHeader;
     const v: VerifiedPackage = { header, headerBytes: Buffer.from(r.headerJson, 'utf8'), fingerprint: r.publisherFp, size: r.size };
-    const cek = this.readEscrow(keyFile, v, this.keys.publisher().der);
+    const cek = this.readEscrow(keyFile, v, Buffer.from(header.publisher.publicKey, 'base64'));
     if (r.storedPath && fs.existsSync(r.storedPath)) await decryptCourse(r.storedPath, header, cek);
     this.ctx.db.run('UPDATE packages SET protected_cek = :k WHERE id = :id', { k: this.ctx.secrets.protect(cek), id: packageId });
     cek.fill(0);
@@ -263,11 +274,64 @@ export class PackageService {
     return this.keys.unwrapEscrow(e.wrappedKey);
   }
 
+  /**
+   * Exports the course catalog (.pcs) of the active packages that can be
+   * licensed, signed by this generator. Learning Explorer imports it, shows the
+   * courses and imports the .pau files (from the folder of the .pcs) the student chooses.
+   */
+  /**
+   * packageIds limits the list (and so what Learning Explorers accept licenses
+   * from this generator for) to the chosen courses; null lists all of them.
+   */
+  async exportCatalog(currency: string, target?: string, packageIds: string[] | null = null): Promise<{ file: string; courses: number } | null> {
+    requirePermission(this.ctx, 'courses');
+    const rows = this.ctx.db
+      .all<PackageRow>(SELECT + ' WHERE deleted_at IS NULL ORDER BY title')
+      .filter((r) => r.status === 'active' && !!r.protectedCek && (!packageIds || packageIds.indexOf(r.id) >= 0));
+    if (!rows.length) throw new UserError(packageIds ? 'None of the selected courses can be listed (they need a content key).' : 'No course package can be listed yet: import .pau packages first.');
+    const issuer = this.keys.issuer();
+    if (!target) {
+      target =
+        (await this.ctx.dialogs.saveFile({ title: 'Export course list', defaultPath: safeFileName(issuer.name, 'courses') + CATALOG_EXTENSION, filters: [{ name: 'Course list', extensions: ['pcs'] }] })) || undefined;
+      if (!target) return null;
+    }
+    const body: CatalogBody = {
+      format: CATALOG_FORMAT,
+      formatVersion: CATALOG_FORMAT_VERSION,
+      issuerName: issuer.name,
+      issuerKey: issuer.der.toString('base64'),
+      issuerFingerprint: issuer.fingerprint,
+      createdAt: nowIso(),
+      courses: rows.map((r) => {
+        const view = this.toView(r, {});
+        return {
+          packageId: r.id,
+          courseId: r.courseId,
+          title: r.title,
+          code: r.code,
+          version: r.version,
+          versionLabel: r.versionLabel,
+          fileName: r.fileName,
+          size: r.size,
+          headerSha256: createHash('sha256').update(Buffer.from(r.headerJson, 'utf8')).digest('hex'),
+          publisherFingerprint: r.publisherFp,
+          price: view.price,
+          currency
+        };
+      })
+    };
+    const file: CatalogFile = makeCatalogFile(body, (bytes) => sign(bytes, issuer.key));
+    fs.writeFileSync(target, JSON.stringify(file, null, 2), 'utf8');
+    audit(this.ctx, 'export', 'catalog', null, path.basename(target) + ' (' + rows.length + ' courses)');
+    activity(this.ctx, 'Export Course List', '', '', rows.length + ' course(s)');
+    return { file: target, courses: rows.length };
+  }
+
   /** The content key of an active package, for issuing licenses. */
   contentKey(packageId: string): { cek: Buffer; header: PauHeader; row: PackageRow } {
     const r = this.row(packageId);
     if (r.status !== 'active') throw new UserError('The course package "' + r.title + '" is inactive.');
-    if (!r.protectedCek) throw new UserError('The key file (.paukey) of "' + r.title + '" has not been imported.');
+    if (!r.protectedCek) throw new UserError('"' + r.title + '" has no content key: rebuild the package with the current Problem Editor and import it again.');
     return { cek: this.ctx.secrets.unprotect(r.protectedCek), header: JSON.parse(r.headerJson) as PauHeader, row: r };
   }
 
@@ -277,7 +341,12 @@ export class PackageService {
     const status = patch.status !== undefined ? requireOneOf<PackageStatus>(patch.status, ['active', 'inactive'], 'status') : r.status;
     const notes = patch.notes !== undefined ? optionalText(patch.notes, 'Notes', 1000) : r.notes;
     const code = patch.code !== undefined ? optionalText(patch.code, 'Course code', 40) : r.code;
-    this.ctx.db.run('UPDATE packages SET status = :s, notes = :n, code = :c WHERE id = :id', { s: status, n: notes, c: code, id });
+    let price = r.price;
+    if (patch.price !== undefined) {
+      price = patch.price === null || patch.price === '' ? null : Number(patch.price);
+      if (price !== null && (!isFinite(price) || price < 0 || price > 1e9)) throw new UserError('The price is invalid.');
+    }
+    this.ctx.db.run('UPDATE packages SET status = :s, notes = :n, code = :c, price = :pr WHERE id = :id', { s: status, n: notes, c: code, pr: price, id });
     if (status !== r.status) {
       audit(this.ctx, status === 'active' ? 'activate' : 'deactivate', 'package', id, r.title);
       activity(this.ctx, status === 'active' ? 'Activate Package' : 'Deactivate Package', r.title, '');
@@ -288,9 +357,13 @@ export class PackageService {
   remove(id: string): void {
     requirePermission(this.ctx, 'courses');
     const r = this.row(id);
+    if (r.deletedAt) throw new UserError('Course package not found.');
     const n = Number(this.ctx.db.scalar('SELECT COUNT(*) FROM licenses WHERE package_id = :id', { id }));
-    if (n > 0) throw new UserError('This package has ' + n + ' license(s). Deactivate it instead, or delete its licenses first.');
-    this.ctx.db.run('DELETE FROM packages WHERE id = :id', { id });
+    // Licenses already sold keep their record (Manage Licenses, Reports); the package is only hidden,
+    // and its content key is erased, so no new license can be made for it.
+    if (n > 0)
+      this.ctx.db.run("UPDATE packages SET deleted_at = :now, status = 'inactive', protected_cek = NULL, stored_path = NULL WHERE id = :id", { now: nowIso(), id });
+    else this.ctx.db.run('DELETE FROM packages WHERE id = :id', { id });
     if (r.storedPath && fs.existsSync(r.storedPath)) {
       try {
         fs.unlinkSync(r.storedPath);
@@ -298,7 +371,8 @@ export class PackageService {
         /* the copy stays */
       }
     }
-    audit(this.ctx, 'delete', 'package', id, r.title);
+    audit(this.ctx, 'delete', 'package', id, r.title + (n > 0 ? ' (' + n + ' license(s) kept)' : ''));
+    activity(this.ctx, 'Delete Package', r.title, '', 'v' + r.versionLabel);
   }
 
   /** Re-verifies the stored copy of a package. */

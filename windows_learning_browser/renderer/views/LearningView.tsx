@@ -134,7 +134,7 @@ function AttachmentMaterial(props: { title: string; body: AttachmentBody; asset?
   );
 }
 
-function PracticeItem(props: { courseId: string; q: SectionView['questions'][number]; index: number; t: Translate; fontScale: number; onChecked: (scoreDelta: number) => void }) {
+function PracticeItem(props: { courseId: string; q: SectionView['questions'][number]; hint?: SectionView['practiceHints'][string]; index: number; t: Translate; fontScale: number; onChecked: (scoreDelta: number) => void }) {
   const app = useApp();
   const t = props.t;
   const [response, setResponse] = useState<PlayerResponse>(() => emptyResponse(props.q));
@@ -156,6 +156,17 @@ function PracticeItem(props: { courseId: string; q: SectionView['questions'][num
         <div className="grow" style={{ fontWeight: 700 }}>
           {props.q.title}
         </div>
+        {props.hint && props.hint.recommended && (
+          <Badge color="green">
+            <span data-testid="practice-recommended">{t('Recommended next')}</span>
+          </Badge>
+        )}
+        {props.hint && !props.hint.mastered && (
+          <span className={'fit-chip fit-' + props.hint.fit} title={t('Chosen for you from the answers on this device. Your learning score is not affected.')} data-fit={props.hint.fit}>
+            {t(props.hint.fit === 'easy' ? 'Easy for you' : props.hint.fit === 'hard' ? 'Challenging' : 'Just right')}
+          </span>
+        )}
+        {props.hint && props.hint.mastered && <span className="fit-chip fit-done">{t('Mastered')}</span>}
         <Badge color="purple">{t(props.q.type.replace('_', ' ').replace(/\b\w/g, (m) => m.toUpperCase()))}</Badge>
         <span className="small muted">{t('{n} points', { n: props.q.weight })}</span>
       </div>
@@ -188,7 +199,7 @@ function PracticeItem(props: { courseId: string; q: SectionView['questions'][num
   );
 }
 
-function NotesPanel(props: { courseId: string; sectionId: string; t: Translate; enabled: boolean }) {
+function NotesPanel(props: { courseId: string; sectionId: string; t: Translate }) {
   const app = useApp();
   const t = props.t;
   const [notes, reload] = useLoad<NoteRecord[]>(() => api.learn.notes(props.courseId, props.sectionId), [props.sectionId], []);
@@ -206,7 +217,6 @@ function NotesPanel(props: { courseId: string; sectionId: string; t: Translate; 
     if (!(await app.confirm({ title: t('Delete note'), message: t('Delete this note? This cannot be undone.'), confirmText: t('Delete'), danger: true }))) return;
     if ((await app.run(() => api.learn.deleteNote(n.id))) !== undefined) reload();
   };
-  if (!props.enabled) return <Empty icon={StickyNote} title={t('Learning notes are turned off')} hint={t('Turn them on in Settings > Learning.')} />;
   return (
     <div>
       <textarea
@@ -430,7 +440,7 @@ function Reader(props: { courseId: string; initialSectionId: string | null; init
     if (!r) return;
     if (r.scoreDelta) app.notify(t('Section completed: +{n} learning score', { n: r.scoreDelta }), 'success');
     await refreshOutline();
-    if (app.settings.autoContinue && view.nextSectionId) go(view.nextSectionId);
+    if (view.nextSectionId) go(view.nextSectionId);
     else loadSection(view.sectionId);
     app.bump();
   };
@@ -555,7 +565,7 @@ function Reader(props: { courseId: string; initialSectionId: string | null; init
                 <Empty icon={Sparkles} title={t('No practice questions in this section')} />
               ) : (
                 view.questions.map((q, i) => (
-                  <PracticeItem key={q.id} courseId={props.courseId} q={q} index={i} t={t} fontScale={fontScale} onChecked={(delta) => {
+                  <PracticeItem key={q.id} courseId={props.courseId} q={q} hint={view.practiceHints ? view.practiceHints[q.id] : undefined} index={i} t={t} fontScale={fontScale} onChecked={(delta) => {
                       // Refreshes the progress card without jumping the scroll position.
                       loadSection(view.sectionId, false);
                       if (delta) app.bump();
@@ -565,7 +575,7 @@ function Reader(props: { courseId: string; initialSectionId: string | null; init
             </div>
           ) : (
             <div className="reader-page">
-              <NotesPanel courseId={props.courseId} sectionId={view.sectionId} t={t} enabled={app.settings.enableNotes} />
+              <NotesPanel courseId={props.courseId} sectionId={view.sectionId} t={t} />
             </div>
           )}
         </div>
@@ -640,7 +650,7 @@ function Reader(props: { courseId: string; initialSectionId: string | null; init
             </div>
           ) : null}
         </div>
-        {app.settings.showProgress && view && (
+        {view && (
           <Card title={t('Learning Progress')}>
             <div className="small muted mb">{view.chapterTitle}</div>
             <ProgressBar value={view.chapterPercent} label height={10} />

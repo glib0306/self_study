@@ -11,6 +11,16 @@ a { color: #2563eb; }
 ul, ol { padding-left: 1.4em; }
 blockquote { margin: 0.8em 0; padding: 0.4em 0.9em; border-left: 4px solid #93c5fd; background: #eff6ff; color: #334155; border-radius: 4px; }
 body.dark blockquote { background: #1e293b; color: #cbd5e1; border-left-color: #3b82f6; }
+/* Quote boxes: colour (data-tone) and shape (data-shape), the same in the Problem Editor and both Learning Explorers. */
+blockquote[data-tone="blue"] { border-color: rgb(59,130,246); background: rgba(59,130,246,0.09); }
+blockquote[data-tone="green"] { border-color: rgb(22,163,74); background: rgba(22,163,74,0.09); }
+blockquote[data-tone="amber"] { border-color: rgb(217,119,6); background: rgba(217,119,6,0.09); }
+blockquote[data-tone="red"] { border-color: rgb(220,38,38); background: rgba(220,38,38,0.09); }
+blockquote[data-tone="purple"] { border-color: rgb(147,51,234); background: rgba(147,51,234,0.09); }
+blockquote[data-tone="gray"] { border-color: rgb(100,116,139); background: rgba(100,116,139,0.09); }
+blockquote[data-shape="box"] { border-width: 1.5px; border-style: solid; border-radius: 8px; padding: 8px 14px; }
+blockquote[data-shape="rounded"] { border-width: 0; border-radius: 16px; padding: 12px 18px; }
+blockquote[data-shape="outline"] { border-width: 1.5px; border-style: dashed; border-radius: 8px; padding: 8px 14px; background: transparent; }
 code { font-family: monospace; background: #f1f5f9; padding: 0.05em 0.3em; border-radius: 4px; font-size: 0.92em; }
 body.dark code { background: #1e293b; }
 .code-block { margin: 0.9em 0; border-radius: 10px; overflow: hidden; background: #0f172a; color: #e2e8f0; }
@@ -20,6 +30,8 @@ body.dark code { background: #1e293b; }
 .ln { display: inline-block; width: 2em; margin-right: 0.8em; color: #64748b; text-align: right; -webkit-user-select: none; user-select: none; }
 .math-block { margin: 0.9em 0; padding: 12px; background: #eff6ff; border-radius: 10px; overflow-x: auto; text-align: center; }
 body.dark .math-block { background: #1e293b; }
+/* A formula inside a quote box takes the box colour instead of its own panel (as in the Problem Editor). */
+blockquote .math-block, body.dark blockquote .math-block { background: transparent; margin: 4px 0; }
 .math-error { color: #b91c1c; font-family: monospace; }
 .doc-figure { margin: 1em 0; text-align: center; }
 .doc-figure img { max-width: 100%; height: auto; border-radius: 8px; }

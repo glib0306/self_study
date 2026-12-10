@@ -23,6 +23,7 @@
  */
 import { randomInt } from 'crypto';
 import * as fs from 'fs';
+import * as path from 'path';
 import * as QRCode from 'qrcode';
 import {
   GenerateOptions,
@@ -42,8 +43,8 @@ import { fromBase64url, localDate, localDateTime, newId, nowIso, optionalText, p
 import { activity, audit, can, Ctx, currentUsername, requirePermission } from './context';
 import { KeyService } from './keys';
 import { PackageService } from './packages';
-import { deviceKeyFingerprint, issueDelegatedLicenseToken, parseAnyLicenseToken, readPurchaseRequest, unwrapLicenseKey } from './pauCrypto';
-import { normalizeDeviceId, StudentService, toCsv } from './students';
+import { deviceKeyFingerprint, issueDelegatedLicenseToken, licenseQrSegments, parseAnyLicenseToken, readPurchaseRequest, unwrapLicenseKey } from './pauCrypto';
+import { CRACKED_DEVICE_ID, crackedDeviceMessage, normalizeDeviceId, StudentService, toCsv } from './students';
 
 export { PURCHASE_REQUEST_PREFIX } from '../../shared/license';
 
@@ -117,6 +118,36 @@ export function tokenNeedsNumber(token: string | null): boolean {
   const parts = token.split('.');
   const payload = parseJson<{ v: number } | null>(parts.length > 1 ? fromBase64url(parts[1]).toString('utf8') : '', null);
   return !!payload && typeof payload.v === 'number' && licenseNeedsNumber(payload);
+}
+
+/** Payload version of a stored QR text (0 when unreadable; the token is not verified). */
+function tokenVersion(token: string): number {
+  const parts = token.split('.');
+  const payload = parseJson<{ v: number } | null>(parts.length > 1 ? fromBase64url(parts[1]).toString('utf8') : '', null);
+  return payload && typeof payload.v === 'number' ? payload.v : 0;
+}
+
+/** A plain device ID as Learning Explorer shows it (HW- and 12 hex digits). */
+const PLAIN_DEVICE_ID = /^HW-[0-9A-F]{12}$/i;
+
+/** What the administrator entered for one device: a plain device ID, or a signed purchase request. */
+export interface DeviceTarget {
+  deviceId: string;
+  /** The verified purchase request; null for a plain device ID. */
+  request: DecodedRequest | null;
+}
+
+/** Reads a plain device ID (HW-...) or a signed purchase request (SLSP-REQ2) meant for a package. */
+export function readDeviceTarget(text: string, packageId: string, courseId?: string): DeviceTarget {
+  const t = String(text || '').trim();
+  if (CRACKED_DEVICE_ID.test(t)) throw new UserError(crackedDeviceMessage(t));
+  if (PLAIN_DEVICE_ID.test(t)) return { deviceId: normalizeDeviceId(t), request: null };
+  const req = decodeRequest(t);
+  if (req.packageId !== packageId) {
+    if (courseId && req.courseId === courseId) throw new UserError('The request is for another version of this course. Use a license for that package version.');
+    throw new UserError('The request (device ' + req.deviceId + ') is for another course package ("' + req.title + '").');
+  }
+  return { deviceId: req.deviceId, request: req };
 }
 
 export function randomNumber(format: string): string {
@@ -210,20 +241,17 @@ export class LicenseService {
     }
   }
 
-  private issueToken(r: Pick<LicenseRow, 'id' | 'number' | 'packageId' | 'machineBound' | 'validUntil'>, bindId: string | null, shared?: IssueKit): string {
-    // A device-bound license is encrypted to the device's registered key (version 3).
+  private issueToken(r: Pick<LicenseRow, 'id' | 'number' | 'packageId' | 'machineBound' | 'validUntil'>, bindId: string | null, shared: IssueKit | undefined, withDeviceKey: boolean): string {
+    // Bound from a signed purchase request: encrypted to the device's registered key (version 3).
+    // Bound from a plain device ID: version 2, checked against the device ID.
     let deviceKey: Buffer | null = null;
     if (r.machineBound) {
-      if (!bindId) throw new UserError('Bind license ' + r.number + ' to a device first (use the purchase request from that device).');
-      const keys = this.students.deviceKeys(bindId);
-      if (!keys || !keys.encKey)
-        throw new UserError(
-          'Device ' + bindId + ' has no device key yet, so license ' + r.number + ' cannot be issued for it. Ask the student for a new purchase request (SLSP-REQ2) from that device and bind the license with it.'
-        );
-      deviceKey = keys.encKey;
+      if (!bindId) throw new UserError('Bind license ' + r.number + ' to a device first (enter the device ID of that device).');
+      const keys = withDeviceKey ? this.students.deviceKeys(bindId) : null;
+      deviceKey = keys && keys.encKey ? keys.encKey : null;
     }
     const kit = shared || this.kit(r.packageId);
-    const { cek, header, row, signer } = kit;
+    const { cek, header, signer } = kit;
     try {
       const token = issueDelegatedLicenseToken(
         {
@@ -248,7 +276,7 @@ export class LicenseService {
       // checks that the token names the registered device key instead.
       const parsed = parseAnyLicenseToken(token, [kit.publisher]);
       const p = parsed.payload;
-      if (parsed.fingerprint !== row.publisherFp || p.p !== header.packageId || p.lid !== r.id || p.b !== bindId) throw new UserError('The issued license failed its self-check.');
+      if (parsed.fingerprint !== kit.publisher.fingerprint || p.p !== header.packageId || p.lid !== r.id || p.b !== bindId) throw new UserError('The issued license failed its self-check.');
       if (deviceKey) {
         if (p.v !== LICENSE_FORMAT_VERSION_DEVICE_KEY || p.d !== deviceKeyFingerprint(deviceKey) || !p.x) throw new UserError('The issued license failed its self-check.');
       } else if (p.v !== LICENSE_FORMAT_VERSION_QR_ONLY || !unwrapLicenseKey(p).equals(cek)) throw new UserError('The issued license failed its self-check.');
@@ -260,7 +288,7 @@ export class LicenseService {
 
   /* ---------------- generation ---------------- */
 
-  private parseOptions(raw: unknown): GenerateOptions & { decoded: DecodedRequest[] } {
+  private parseOptions(raw: unknown): GenerateOptions & { decoded: DeviceTarget[] } {
     const o = (raw || {}) as Record<string, unknown>;
     const quantity = Number(o.quantity);
     if (!Number.isInteger(quantity) || quantity < 1 || quantity > 10000) throw new UserError('The quantity must be 1-10000.');
@@ -274,20 +302,17 @@ export class LicenseService {
     const packageId = requireId(o.packageId, 'course package');
     const texts = Array.isArray(o.requests) ? o.requests.map((d) => String(d).trim()).filter((d) => d) : [];
     const bindToDevice = o.bindToDevice !== false;
-    if (!bindToDevice && texts.length) throw new UserError('Purchase requests can only be used with device binding.');
-    if (texts.length > quantity) throw new UserError('There are more purchase requests than licenses.');
+    if (!bindToDevice && texts.length) throw new UserError('Device IDs can only be used with device binding.');
+    if (texts.length > quantity) throw new UserError('There are more device IDs than licenses.');
     const requests = texts.map((t, i) => {
-      let req: DecodedRequest;
       try {
-        req = decodeRequest(t);
+        return readDeviceTarget(t, packageId);
       } catch (e) {
-        throw new UserError('Purchase request ' + (i + 1) + ': ' + (e as Error).message);
+        throw new UserError('Line ' + (i + 1) + ': ' + (e as Error).message);
       }
-      if (req.packageId !== packageId) throw new UserError('Purchase request ' + (i + 1) + ' (device ' + req.deviceId + ') is for another course package ("' + req.title + '").');
-      return req;
     });
     const devices = requests.map((r) => r.deviceId);
-    if (new Set(devices).size !== devices.length) throw new UserError('Two purchase requests come from the same device.');
+    if (new Set(devices).size !== devices.length) throw new UserError('The same device ID is listed twice.');
     const price = o.price === null || o.price === undefined || o.price === '' ? null : Number(o.price);
     if (price !== null && (!isFinite(price) || price < 0 || price > 1e9)) throw new UserError('The price is invalid.');
     return {
@@ -341,8 +366,9 @@ export class LicenseService {
         for (let i = 0; i < o.quantity; i += 1) {
           const id = newId();
           const number = this.uniqueNumber(o.format);
-          const req = o.bindToDevice ? o.decoded[i] || null : null;
-          const bindId = req ? req.deviceId : null;
+          const target = o.bindToDevice ? o.decoded[i] || null : null;
+          const req = target ? target.request : null;
+          const bindId = target ? target.deviceId : null;
           this.ctx.db.run(
             'INSERT INTO licenses (id, number, package_id, kind, machine_bound, student_id, status, valid_until, issued_at, batch_id, buyer_name, price, currency, notes, created_by, updated_at) ' +
               "VALUES (:id, :n, :p, :k, :mb, :s, 'issued', :v, :now, :b, :buyer, :price, :cur, :notes, :u, :now)",
@@ -366,12 +392,13 @@ export class LicenseService {
           ids.push(id);
           numbers.push(number);
           // Floating licenses, and bound licenses whose device is known, get their QR code now.
-          if (!o.bindToDevice || req) {
-            if (req) {
-              this.students.touchDevice(req.deviceId, o.studentId);
-              this.students.registerDeviceKeys(req.deviceId, req.encKey, req.signKey);
+          if (!o.bindToDevice || target) {
+            if (target) {
+              if (this.students.isBlocked(target.deviceId)) throw new UserError('Device ' + target.deviceId + ' is blocked.');
+              this.students.touchDevice(target.deviceId, o.studentId);
             }
-            this.activateRow({ id, number, packageId: o.packageId, machineBound: o.bindToDevice ? 1 : 0, validUntil: o.validUntil }, bindId, kit);
+            if (req) this.students.registerDeviceKeys(req.deviceId, req.encKey, req.signKey);
+            this.activateRow({ id, number, packageId: o.packageId, machineBound: o.bindToDevice ? 1 : 0, validUntil: o.validUntil }, bindId, kit, !!req);
             if (req) this.recordRequest(req, id);
             qr += 1;
           }
@@ -382,7 +409,8 @@ export class LicenseService {
     }
     audit(this.ctx, 'generate', 'license', batchId, o.quantity + ' x ' + pkg.title + ' v' + pkg.versionLabel);
     activity(this.ctx, 'Generate License', pkg.title, o.quantity === 1 ? numbers[0] : numbers[0] + ' (+' + (o.quantity - 1) + ')', o.quantity + ' license(s)');
-    const first = this.detail(ids[0]);
+    // The preview shows the first license's QR code (detail() alone has no image).
+    const first = await this.detailWithQr(ids[0]);
     return {
       batchId,
       generated: ids.length,
@@ -392,8 +420,14 @@ export class LicenseService {
     };
   }
 
-  private activateRow(r: Pick<LicenseRow, 'id' | 'number' | 'packageId' | 'machineBound' | 'validUntil'>, bindId: string | null, kit?: IssueKit): void {
-    const token = this.issueToken(r, bindId, kit);
+  /**
+   * Issues the QR text and marks the license activated. withDeviceKey: true for
+   * a signed purchase request, false for a plain device ID; left out on a
+   * reissue, the license keeps the kind of QR code it had.
+   */
+  private activateRow(r: Pick<LicenseRow, 'id' | 'number' | 'packageId' | 'machineBound' | 'validUntil'> & { token?: string | null }, bindId: string | null, kit?: IssueKit, withDeviceKey?: boolean): void {
+    const useKey = withDeviceKey !== undefined ? withDeviceKey : !r.token || tokenVersion(r.token) === LICENSE_FORMAT_VERSION_DEVICE_KEY;
+    const token = this.issueToken(r, bindId, kit, useKey);
     const now = nowIso();
     this.ctx.db.run("UPDATE licenses SET bind_id = :b, token = :t, token_issued_at = :now, status = 'activated', activated_at = COALESCE(activated_at, :now), updated_at = :now WHERE id = :id", {
       b: bindId,
@@ -406,7 +440,27 @@ export class LicenseService {
   /* ---------------- binding and purchase requests ---------------- */
 
   /** Inspects a purchase request: which device and package, and whether the package is here. */
-  inspectRequest(text: unknown): PurchaseRequestInfo {
+  inspectRequest(text: unknown, packageId?: unknown): PurchaseRequestInfo {
+    const plain = String(text || '').trim();
+    if (PLAIN_DEVICE_ID.test(plain)) {
+      // A plain device ID names no course: the license is for the package chosen on the page.
+      if (!packageId) throw new UserError('Choose the course package for this device ID.');
+      const p = this.packages.row(requireId(packageId, 'course package'));
+      const deviceId = normalizeDeviceId(plain);
+      return {
+        code: deviceId,
+        deviceId,
+        courseId: p.courseId,
+        packageId: p.id,
+        courseTitle: p.title,
+        requestedAt: '',
+        rebindLicenseId: null,
+        packageKnown: true,
+        packageTitle: p.title,
+        versionLabel: p.versionLabel,
+        otherVersion: false
+      };
+    }
     const r = decodeRequest(String(text || ''));
     const pkg = this.ctx.db.get<{ title: string; versionLabel: string; status: string }>('SELECT title, version_label AS versionLabel, status FROM packages WHERE id = :id', { id: r.packageId });
     const other = !pkg ? !!this.ctx.db.scalar('SELECT 1 FROM packages WHERE course_id = :c', { c: r.courseId }) : false;
@@ -450,24 +504,22 @@ export class LicenseService {
     const status = effectiveStatus(r.status, r.validUntil);
     if (status === 'revoked' || status === 'deactivated' || status === 'expired') throw new UserError('A ' + status + ' license cannot be issued.');
     if (!r.machineBound) throw new UserError('This license is not device-bound; its QR code works on any device.');
-    const req = decodeRequest(String(request || ''));
-    if (req.packageId !== r.packageId) {
-      if (req.courseId === r.courseId) throw new UserError('The request is for another version of this course. Use a license for that package version.');
-      throw new UserError('The request is for another course ("' + req.title + '").');
-    }
-    if (r.bindId && r.bindId !== req.deviceId && !options.rebind) throw new UserError('This license is already bound to device ' + r.bindId + '.');
-    if (this.students.isBlocked(req.deviceId)) throw new UserError('Device ' + req.deviceId + ' is blocked.');
+    const target = readDeviceTarget(String(request || ''), r.packageId, r.courseId);
+    const req = target.request;
+    const deviceId = target.deviceId;
+    if (r.bindId && r.bindId !== deviceId && !options.rebind) throw new UserError('This license is already bound to device ' + r.bindId + '.');
+    if (this.students.isBlocked(deviceId)) throw new UserError('Device ' + deviceId + ' is blocked.');
     const studentId = options.studentId ? requireId(options.studentId, 'student') : r.studentId;
     this.ctx.db.tx(() => {
-      this.students.touchDevice(req.deviceId, studentId);
-      this.students.registerDeviceKeys(req.deviceId, req.encKey, req.signKey);
+      this.students.touchDevice(deviceId, studentId);
+      if (req) this.students.registerDeviceKeys(req.deviceId, req.encKey, req.signKey);
       if (studentId !== r.studentId) this.ctx.db.run('UPDATE licenses SET student_id = :s WHERE id = :id', { s: studentId, id: r.id });
-      this.activateRow(r, req.deviceId);
-      this.recordRequest(req, r.id);
+      this.activateRow(r, deviceId, undefined, !!req);
+      if (req) this.recordRequest(req, r.id);
     });
-    const rebound = !!r.bindId && r.bindId !== req.deviceId;
-    audit(this.ctx, rebound ? 'rebind' : 'bind', 'license', r.id, r.number + ' -> ' + req.deviceId);
-    activity(this.ctx, rebound ? 'Rebind License' : 'Activate License', r.courseTitle, r.number, req.deviceId);
+    const rebound = !!r.bindId && r.bindId !== deviceId;
+    audit(this.ctx, rebound ? 'rebind' : 'bind', 'license', r.id, r.number + ' -> ' + deviceId);
+    activity(this.ctx, rebound ? 'Rebind License' : 'Activate License', r.courseTitle, r.number, deviceId);
     return this.detail(r.id);
   }
 
@@ -477,9 +529,9 @@ export class LicenseService {
    */
   async fulfilRequest(text: unknown, options: Record<string, unknown> = {}): Promise<LicenseDetail> {
     requirePermission(this.ctx, 'licenses');
-    const req = decodeRequest(String(text || ''));
-    if (req.rebind) {
-      const existing = this.ctx.db.get<{ id: string }>('SELECT id FROM licenses WHERE id = :id', { id: req.rebind });
+    const req = this.inspectRequest(text, options.packageId);
+    if (req.rebindLicenseId) {
+      const existing = this.ctx.db.get<{ id: string }>('SELECT id FROM licenses WHERE id = :id', { id: req.rebindLicenseId });
       if (existing) return this.bind(existing.id, req.code, { rebind: true, studentId: (options.studentId as string) || null });
     }
     // The same request processed twice must not use up a second license.
@@ -487,7 +539,7 @@ export class LicenseService {
       "SELECT number FROM licenses WHERE package_id = :p AND bind_id = :d AND status = 'activated' AND (valid_until IS NULL OR valid_until > :now) LIMIT 1",
       { p: req.packageId, d: req.deviceId, now: nowIso() }
     );
-    if (has) throw new UserError('Device ' + req.deviceId + ' already has an active license for this course (' + has.number + '). Open it on Manage Licenses to print its QR code again.');
+    if (has) throw new UserError('Device ' + req.deviceId + ' already has an active license for this course (' + has.number + ').');
     const free = this.ctx.db.get<{ id: string }>(
       "SELECT id FROM licenses WHERE package_id = :p AND status = 'issued' AND machine_bound = 1 AND bind_id IS NULL AND (valid_until IS NULL OR valid_until > :now) ORDER BY issued_at, number LIMIT 1",
       { p: req.packageId, now: nowIso() }
@@ -678,8 +730,62 @@ export class LicenseService {
 
   async detailWithQr(id: string): Promise<LicenseDetail> {
     const d = this.detail(id);
-    if (d.token) d.qrDataUrl = await QRCode.toDataURL(d.token, { errorCorrectionLevel: 'L', margin: 2, scale: 4 });
+    if (d.token) d.qrDataUrl = await QRCode.toDataURL(licenseQrSegments(d.token) as any, { errorCorrectionLevel: 'L', margin: 4, scale: 8 });
     return d;
+  }
+
+  /** Saves a license QR code as a BMP or PNG image (8 px per module, 4-module white border). */
+  /**
+   * The Courses page flow: one license per selected course for the student's
+   * machine ID, bound to that device, priced with the course price, and saved
+   * as QR BMP images into a folder the administrator chooses.
+   */
+  async issueForDevice(raw: unknown, defaults: { validityDays: number; currency: string; prefix: string; format: string }): Promise<{ folder: string; files: Array<{ course: string; number: string; file: string }> } | null> {
+    requirePermission(this.ctx, 'licenses');
+    const o = (raw || {}) as Record<string, unknown>;
+    const ids = Array.isArray(o.packageIds) ? o.packageIds.map((x) => requireId(x, 'course package')) : [];
+    if (!ids.length) throw new UserError('Select one or more courses.');
+    const device = String(o.deviceId || '').trim();
+    if (!device) throw new UserError('Enter the machine ID shown in the student\'s Learning Explorer.');
+    // Check every course before a file dialog opens.
+    const pkgs = ids.map((id) => {
+      const p = this.packages.get(id);
+      if (p.status !== 'active') throw new UserError(p.title + ' is inactive.');
+      if (!p.hasKey) throw new UserError(p.title + ': the package has no content key; rebuild it with the current Problem Editor and import it again.');
+      return p;
+    });
+    readDeviceTarget(device, ids[0]);
+    const folder = await this.ctx.dialogs.openDirectory({ title: 'Save the QR codes (BMP) to this folder' });
+    if (!folder) return null;
+    const validUntil = defaults.validityDays > 0 ? new Date(Date.now() + defaults.validityDays * 86400000).toISOString().slice(0, 10) : null;
+    const files: Array<{ course: string; number: string; file: string }> = [];
+    for (const p of pkgs) {
+      const r = await this.generate({ packageId: p.id, kind: 'standard', quantity: 1, bindToDevice: true, requests: [device], validUntil, price: p.price, currency: defaults.currency, prefix: defaults.prefix, format: defaults.format });
+      const d = this.detail(r.licenseIds[0]);
+      const safe = (p.title + '_v' + p.versionLabel + '_' + (d.bindId || device)).replace(/[\\/:*?"<>|\s]+/g, '_').slice(0, 120);
+      const file = path.join(folder, safe + '.bmp');
+      writeQrBmp(file, licenseQrSegments(d.token as string));
+      audit(this.ctx, 'Save QR image', 'license', d.id, path.basename(file));
+      files.push({ course: p.title, number: d.number, file });
+    }
+    return { folder, files };
+  }
+
+  async saveQrImage(id: string): Promise<string | null> {
+    requirePermission(this.ctx, 'licenses');
+    const d = this.detail(id);
+    if (!d.token) throw new UserError('This license has no QR code yet (bind it to a device first).');
+    const target = await this.ctx.dialogs.saveFile({
+      title: 'Save QR code',
+      defaultPath: d.number + '.bmp',
+      filters: [{ name: 'BMP image', extensions: ['bmp'] }, { name: 'PNG image', extensions: ['png'] }]
+    });
+    if (!target) return null;
+    const segments = licenseQrSegments(d.token) as any; // eslint-disable-line @typescript-eslint/no-explicit-any
+    if (path.extname(target).toLowerCase() === '.png') fs.writeFileSync(target, await QRCode.toBuffer(segments, { errorCorrectionLevel: 'L', margin: 4, scale: 8 }));
+    else fs.writeFileSync(target, qrBmp(QRCode.create(segments, { errorCorrectionLevel: 'L' }).modules, 4, 8));
+    audit(this.ctx, 'Save QR image', 'license', id, path.basename(target));
+    return target;
   }
 
   stats(packageId?: string | null): LicenseStats {
@@ -698,7 +804,7 @@ export class LicenseService {
       revoked: count("status = 'revoked'"),
       expired: count("status IN ('issued', 'activated') AND valid_until IS NOT NULL AND valid_until < :now"),
       remaining: issued,
-      courses: Number(this.ctx.db.scalar("SELECT COUNT(DISTINCT course_id) FROM packages WHERE status = 'active'"))
+      courses: Number(this.ctx.db.scalar("SELECT COUNT(DISTINCT course_id) FROM packages WHERE status = 'active' AND deleted_at IS NULL"))
     };
   }
 
@@ -772,7 +878,7 @@ export class LicenseService {
         skipped += 1;
         continue;
       }
-      const qr = await QRCode.toDataURL(d.token, { errorCorrectionLevel: 'L', margin: 2, scale: 4 });
+      const qr = await QRCode.toDataURL(licenseQrSegments(d.token) as any, { errorCorrectionLevel: 'L', margin: 4, scale: 8 });
       cards.push(
         '<div class="card"><div class="org">' + esc(organization) + '</div><div class="course">' + esc(d.courseTitle) + ' <span>v' + esc(d.versionLabel) + '</span></div>' +
           '<img src="' + qr + '"><div class="label">' + (d.needsNumber ? 'License number' : 'License number (reference only)') + '</div><div class="number">' + esc(d.number) + '</div>' +
@@ -796,4 +902,41 @@ export class LicenseService {
   normalizeNumber(n: string): string {
     return normalizeLicenseNumber(n);
   }
+}
+
+/** A QR module matrix as a 24-bit BMP: black modules on white, with a white border. */
+/** Writes a QR code (numeric/byte segments) as a crisp 24-bit BMP: 4 modules quiet zone, 8 px per module. */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function writeQrBmp(file: string, segments: any): void {
+  fs.writeFileSync(file, qrBmp(QRCode.create(segments, { errorCorrectionLevel: 'L' }).modules, 4, 8));
+}
+
+function qrBmp(modules: { size: number; get(row: number, col: number): number | boolean }, margin: number, scale: number): Buffer {
+  const side = (modules.size + 2 * margin) * scale;
+  const rowBytes = Math.ceil((side * 3) / 4) * 4;
+  const out = Buffer.alloc(54 + rowBytes * side, 0xff);
+  out.write('BM', 0, 'ascii');
+  out.writeUInt32LE(out.length, 2);
+  out.writeUInt32LE(0, 6);
+  out.writeUInt32LE(54, 10);
+  out.writeUInt32LE(40, 14);
+  out.writeInt32LE(side, 18);
+  out.writeInt32LE(side, 22);
+  out.writeUInt16LE(1, 26);
+  out.writeUInt16LE(24, 28);
+  out.writeUInt32LE(0, 30);
+  out.writeUInt32LE(rowBytes * side, 34);
+  out.writeInt32LE(3780, 38);
+  out.writeInt32LE(3780, 42);
+  out.writeUInt32LE(0, 46);
+  out.writeUInt32LE(0, 50);
+  for (let y = 0; y < side; y++) {
+    const row = Math.floor(y / scale) - margin;
+    const base = 54 + (side - 1 - y) * rowBytes; // BMP rows are stored bottom-up
+    for (let x = 0; x < side; x++) {
+      const col = Math.floor(x / scale) - margin;
+      if (row >= 0 && col >= 0 && row < modules.size && col < modules.size && modules.get(row, col)) out.fill(0, base + x * 3, base + x * 3 + 3);
+    }
+  }
+  return out;
 }

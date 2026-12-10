@@ -8,7 +8,7 @@ import { BrowserSettings, StudentAccount, ThemeMode } from '../../shared/browser
 import { errorMessage } from './format';
 import { translate } from './i18n';
 
-export type PageId = 'home' | 'courses' | 'learning' | 'assessments' | 'results' | 'license' | 'downloads' | 'settings' | 'about';
+export type PageId = 'courses' | 'learning' | 'assessments' | 'results' | 'license' | 'settings' | 'about';
 
 export interface NavParams {
   courseId?: string | null;
@@ -168,7 +168,7 @@ export function AppProvider(props: {
   const onLogout = props.onLogout;
   const logout = useCallback(() => {
     if (guard.current) {
-      guard.current('home')
+      guard.current('courses')
         .catch(() => false)
         .then((ok) => {
           if (ok) {

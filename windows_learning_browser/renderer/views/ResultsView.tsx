@@ -105,7 +105,7 @@ export function ResultsView() {
             <button className="btn" onClick={() => app.run(() => api.results.print())}>
               <Printer size={16} /> {t('Print')}
             </button>
-            <button className="btn primary" onClick={() => exportAction(() => api.results.exportJson(), 'Result file saved')} title={t('Result file for the teacher (Problem Editor > Reports > Import results)')}>
+            <button className="btn primary" onClick={() => exportAction(() => api.results.exportJson(), 'Result file saved')} title={t('Result file for the teacher (Teacher app > Import Results)')}>
               <FileJson size={16} /> {t('Export for teacher')}
             </button>
           </>

@@ -260,7 +260,13 @@ public class DeviceKeysTest {
         // SLSP2 (QR License Generator) version 3 license.
         store.licenses.remove(info.id);
         store.library.lockAll();
-        assertEquals(LicenseToken.ACTIVE, store.licenses.activate(token("deviceKeyDelegated"), "").state);
+        // Scanned as its compact SLSP3 QR; the classic SLSP2 text is what is stored.
+        String compact = lic.getJSONObject("deviceKeyDelegated").getString("compact");
+        assertTrue(compact.startsWith("SLSP3."));
+        assertFalse(store.licenses.inspect(compact).needsNumber);
+        assertEquals(LicenseToken.ACTIVE, store.licenses.activate(compact, "").state);
+        assertTrue(store.db.rows("SELECT token FROM licenses").toString().contains(token("deviceKeyDelegated")));
+        assertFalse(store.db.rows("SELECT token FROM licenses").toString().contains("SLSP3."));
         store.library.load(courseId);
 
         // After a reinstall (new keys) the stored license stops working.

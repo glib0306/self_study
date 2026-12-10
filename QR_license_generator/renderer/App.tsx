@@ -2,29 +2,25 @@
  * Application shell: sign-in gate, blue sidebar navigation and the pages.
  */
 import React, { useCallback, useEffect, useState } from 'react';
-import { BarChart3, Home, Info, Layers, LogOut, LucideIcon, Package, QrCode, Settings, Users } from 'lucide-react';
+import { Award, BarChart3, Info, LogOut, LucideIcon, Package, Settings, ShieldCheck } from 'lucide-react';
 import { AdminUser, GeneratorSettings, Permission, ROLE_LABELS } from '../shared/generator';
 import { api } from './lib/api';
 import { AppProvider, applyTheme, PageId, useApp } from './lib/app';
 import { errorMessage, initials } from './lib/format';
 import { translateMessage } from './lib/i18n';
 import { LoginView } from './views/LoginView';
-import { DashboardView } from './views/DashboardView';
-import { GenerateView } from './views/GenerateView';
-import { LicensesView } from './views/LicensesView';
 import { CoursesView } from './views/CoursesView';
-import { StudentsView } from './views/StudentsView';
 import { ReportsView } from './views/ReportsView';
+import { ScoreCodesView } from './views/ScoreCodesView';
+import { LicensesView } from './views/LicensesView';
 import { SettingsView } from './views/SettingsView';
 import { AboutView } from './views/AboutView';
 import { Spinner } from './components/ui';
 
 const NAV: Array<{ id: PageId; label: string; icon: LucideIcon; permission?: Permission }> = [
-  { id: 'dashboard', label: 'Dashboard', icon: Home },
-  { id: 'generate', label: 'Generate License', icon: QrCode, permission: 'licenses' },
-  { id: 'licenses', label: 'Manage Licenses', icon: Layers, permission: 'licenses' },
   { id: 'courses', label: 'Courses (.pau)', icon: Package },
-  { id: 'students', label: 'Students & Devices', icon: Users, permission: 'students' },
+  { id: 'licenses', label: 'Licenses & Sync', icon: ShieldCheck, permission: 'licenses' },
+  { id: 'scoreCodes', label: 'Score Codes', icon: Award, permission: 'licenses' },
   { id: 'reports', label: 'Reports', icon: BarChart3, permission: 'reports' },
   { id: 'settings', label: 'Settings', icon: Settings, permission: 'settings' },
   { id: 'about', label: 'About', icon: Info }
@@ -86,11 +82,9 @@ function Sidebar() {
 function Pages() {
   const app = useApp();
   const views: Record<PageId, React.ReactNode> = {
-    dashboard: <DashboardView />,
-    generate: <GenerateView />,
-    licenses: <LicensesView />,
     courses: <CoursesView />,
-    students: <StudentsView />,
+    licenses: <LicensesView />,
+    scoreCodes: <ScoreCodesView />,
     reports: <ReportsView />,
     settings: <SettingsView />,
     about: <AboutView />
@@ -148,7 +142,7 @@ export default function App() {
   if (!state.user || !state.settings)
     return <LoginView onLogin={onLogin} needsSetup={needsSetup} t={(s, p) => translateMessage(appearance.language === 'zh-CN' ? 'zh-CN' : 'en', s, p)} organizationName={appearance.organizationName} />;
   return (
-    <AppProvider key={state.user.id} user={state.user} permissions={state.permissions} initialSettings={state.settings} initialPage="dashboard" initialParams={{}} onLogout={onLogout}>
+    <AppProvider key={state.user.id} user={state.user} permissions={state.permissions} initialSettings={state.settings} initialPage="courses" initialParams={{}} onLogout={onLogout}>
       <div className="shell">
         <Sidebar />
         <Pages />

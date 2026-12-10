@@ -10,7 +10,6 @@ import android.net.Uri;
 import android.os.Build;
 import android.text.InputType;
 import android.view.ViewGroup;
-import android.widget.CheckBox;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -35,7 +34,6 @@ import com.selfstudy.learningexplorer.ui.Media;
 import com.selfstudy.learningexplorer.ui.T;
 import com.selfstudy.learningexplorer.ui.Ui;
 
-import org.json.JSONObject;
 
 import java.io.File;
 import java.io.InputStream;
@@ -135,11 +133,6 @@ public final class SettingsPage extends Page {
             n.revealAnswers = on;
             store.saveSettings(n);
         });
-        switchRow(learn, R.drawable.ic_sticky_note, "Enable learning notes", s.notesEnabled, on -> {
-            Settings n = store.settings();
-            n.notesEnabled = on;
-            store.saveSettings(n);
-        });
         String[][] sizes = {{"90", "90%"}, {"100", "100%"}, {"115", "115%"}, {"130", "130%"}, {"150", "150%"}};
         settingRow(learn, R.drawable.ic_type, "Reading text size", s.readerFontPercent + "%", v -> choose("Reading text size", sizes, String.valueOf(s.readerFontPercent), id -> {
             Settings n = store.settings();
@@ -151,7 +144,7 @@ public final class SettingsPage extends Page {
         settingRow(learn, R.drawable.ic_star, "Learning score rules", signed(r.sectionCompleted) + " / " + signed(r.examPassed) + " …", v -> rulesDialog());
 
         LinearLayout dev = group(b, "License & Device", R.drawable.ic_qr_code);
-        settingRow(dev, R.drawable.ic_smartphone, "Device Binding", store.deviceId, v -> openLicense("device"));
+        settingRow(dev, R.drawable.ic_smartphone, "Device Binding", store.displayDeviceId(), v -> openLicense("device"));
         settingRow(dev, R.drawable.ic_unlink, "Unbind Device", null, v -> openLicense("status"));
         settingRow(dev, R.drawable.ic_scan, "QR License Verification", null, v -> openLicense("activate"));
 
@@ -272,13 +265,13 @@ public final class SettingsPage extends Page {
         });
     }
 
-    /** The learning score rules (read-only summary), with Edit. */
+    /** The learning score rules: fixed, shown read-only. */
     private void rulesDialog() {
         ScoreRules r = store.settings().scoreRules;
         LinearLayout box = new LinearLayout(ctx());
         box.setOrientation(LinearLayout.VERTICAL);
         box.setPadding(dp(22), dp(8), dp(22), 0);
-        box.addView(Ui.text(ctx(), T.t("Every student starts with {n} points. These rules decide how the learning score changes. Changes apply to future activities only and are recorded in the audit log.", "n", ScoreRules.INITIAL_SCORE), 13, col(R.color.textSecondary), false));
+        box.addView(Ui.text(ctx(), T.t("Every student starts with {n} points. These rules are fixed. If the learning score falls to 0 or less, studying is locked until a score code from the license administrator adds points.", "n", ScoreRules.INITIAL_SCORE), 13, col(R.color.textSecondary), false));
         kv(box, "Section completed", signed(r.sectionCompleted));
         kv(box, "Practice correct / wrong", signed(r.practiceCorrect) + " / " + signed(r.practiceWrong));
         kv(box, "Assessment passed / failed", signed(r.examPassed) + " / " + signed(r.examFailed));
@@ -288,7 +281,7 @@ public final class SettingsPage extends Page {
         kv(box, "First attempt only", T.t(r.firstAttemptOnly ? "On" : "Off"));
         android.widget.ScrollView sv = new android.widget.ScrollView(ctx());
         sv.addView(box);
-        new AlertDialog.Builder(ctx()).setTitle(T.t("Learning score rules")).setView(sv).setNegativeButton(T.t("Close"), null).setPositiveButton(T.t("Edit"), (d, w) -> editRules()).show();
+        new AlertDialog.Builder(ctx()).setTitle(T.t("Learning score rules")).setView(sv).setPositiveButton(T.t("Close"), null).show();
     }
 
     private static String signed(int v) {
@@ -320,65 +313,6 @@ public final class SettingsPage extends Page {
         e.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         box.addView(e);
         return e;
-    }
-
-    private void editRules() {
-        final ScoreRules r = store.settings().scoreRules;
-        LinearLayout box = new LinearLayout(ctx());
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(22), dp(8), dp(22), 0);
-        final String[][] fields = {
-            {"sectionCompleted", "Section completed", String.valueOf(r.sectionCompleted)},
-            {"practiceCorrect", "Practice correct", String.valueOf(r.practiceCorrect)},
-            {"practiceWrong", "Practice wrong", String.valueOf(r.practiceWrong)},
-            {"examPassed", "Assessment passed", String.valueOf(r.examPassed)},
-            {"examFailed", "Assessment failed", String.valueOf(r.examFailed)},
-            {"examPerfect", "Perfect assessment bonus", String.valueOf(r.examPerfect)},
-            {"examPercentFactor", "Points per % above passing", Ui.num(r.examPercentFactor)},
-            {"minScore", "Minimum score", String.valueOf(r.minScore)},
-            {"maxScore", "Maximum score", String.valueOf(r.maxScore)}
-        };
-        final EditText[] inputs = new EditText[fields.length];
-        for (int i = 0; i < fields.length; i++) {
-            box.addView(Ui.text(ctx(), T.t(fields[i][1]), 13, col(R.color.textSecondary), false));
-            EditText e = new EditText(ctx());
-            e.setText(fields[i][2]);
-            e.setInputType(InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_SIGNED | InputType.TYPE_NUMBER_FLAG_DECIMAL);
-            inputs[i] = e;
-            box.addView(e);
-        }
-        final CheckBox first = new CheckBox(ctx());
-        first.setText(T.t("Only the first attempt of a practice question or assessment changes the score"));
-        first.setChecked(r.firstAttemptOnly);
-        box.addView(first);
-        ScrollView sv = new ScrollView(ctx());
-        sv.addView(box);
-        new AlertDialog.Builder(ctx()).setTitle(T.t("Learning score rules")).setView(sv).setNegativeButton(T.t("Cancel"), null)
-            .setNeutralButton(T.t("Defaults"), (d, w) -> saveRules(ScoreRules.defaults().toJson()))
-            .setPositiveButton(T.t("Save rules"), (d, w) -> {
-                try {
-                    JSONObject o = new JSONObject();
-                    for (int i = 0; i < fields.length; i++) o.put(fields[i][0], Double.parseDouble(inputs[i].getText().toString().trim()));
-                    o.put("firstAttemptOnly", first.isChecked());
-                    saveRules(o);
-                } catch (Exception e) {
-                    Ui.error(ctx(), new UserException("Enter numbers only."));
-                }
-            }).show();
-    }
-
-    private void saveRules(JSONObject o) {
-        async(() -> {
-            ScoreRules n = ScoreRules.validate(o, store.settings().scoreRules);
-            Settings s = store.settings();
-            s.scoreRules = n;
-            store.saveSettings(s);
-            store.audit("score_rules", "settings", null, n.toJson().toString());
-            return true;
-        }, ok -> {
-            Ui.toast(ctx(), T.t("Learning score rules saved."));
-            rebuild();
-        });
     }
 
     private void auditLog() {

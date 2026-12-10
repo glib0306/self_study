@@ -2,6 +2,7 @@ package com.selfstudy.learningexplorer.data;
 
 import android.content.ContentValues;
 
+import com.selfstudy.learningexplorer.core.Adaptive;
 import com.selfstudy.learningexplorer.core.LicenseToken;
 import com.selfstudy.learningexplorer.core.ScoreRules;
 import com.selfstudy.learningexplorer.core.Scoring;
@@ -114,6 +115,7 @@ public final class Learning {
     /** Opens a section: records it as the place to continue and marks it in progress. */
     public SectionRef open(String courseId, String sectionId) throws UserException {
         Student me = store.requireStudent();
+        store.score.requireCanStudy(me.id);
         JSONObject doc = store.library.load(courseId);
         SectionRef ref = findSection(doc, sectionId);
         String now = LicenseToken.isoNow();
@@ -138,6 +140,7 @@ public final class Learning {
     /** Marks a section completed; the first completion earns learning-score points. Returns the score change. */
     public int complete(final String courseId, final String sectionId) throws UserException {
         final Student me = store.requireStudent();
+        store.score.requireCanStudy(me.id);
         final JSONObject doc = store.library.load(courseId);
         final SectionRef ref = findSection(doc, sectionId);
         final int[] delta = {0};
@@ -235,6 +238,7 @@ public final class Learning {
     /** Scores a practice answer (scorer-form response); only the first attempt changes the score by default. */
     public PracticeOutcome practiceCheck(String courseId, String questionId, JSONObject response) throws UserException {
         Student me = store.requireStudent();
+        store.score.requireCanStudy(me.id);
         JSONObject doc = store.library.load(courseId);
         JSONObject q = findQuestion(doc, questionId);
         if (q == null) throw new UserException("Question not found.");
@@ -253,6 +257,47 @@ public final class Learning {
         o.weight = r.weight;
         o.reveal = store.settings().revealAnswers;
         return o;
+    }
+
+    /** Every first answer to this course's questions on this device (practice and submitted assessments). */
+    public List<Adaptive.Answer> adaptiveAnswers(String courseId) {
+        List<Adaptive.Answer> out = new ArrayList<>();
+        for (ContentValues r : store.db.rows("SELECT student_id, question_id, fraction, at FROM practice_attempts WHERE course_id = ?", courseId)) {
+            Double f = r.getAsDouble("fraction");
+            out.add(new Adaptive.Answer(r.getAsString("student_id"), r.getAsString("question_id"), f == null ? 0 : f, r.getAsString("at")));
+        }
+        for (ContentValues r : store.db.rows("SELECT student_id, result_json, submitted_at FROM exam_attempts WHERE course_id = ? AND status = 'submitted'", courseId)) {
+            try {
+                JSONObject fr = new JSONObject(r.getAsString("result_json") == null ? "{}" : r.getAsString("result_json")).optJSONObject("questionFractions");
+                if (fr == null) continue;
+                java.util.Iterator<String> it = fr.keys();
+                while (it.hasNext()) {
+                    String q = it.next();
+                    out.add(new Adaptive.Answer(r.getAsString("student_id"), q, fr.optDouble(q, 0), r.getAsString("submitted_at")));
+                }
+            } catch (Exception ignored) {
+                // a damaged result adds nothing to the estimates
+            }
+        }
+        return out;
+    }
+
+    /**
+     * Adaptive practice (core/Adaptive.java): the section's questions in the
+     * recommended order, with their hints. The learning score is not affected.
+     */
+    public Adaptive.Ranking practiceRanking(String courseId, JSONArray questions) throws UserException {
+        Student me = store.requireStudent();
+        JSONObject doc = store.library.load(courseId);
+        Map<String, String> labels = new HashMap<>();
+        for (JSONObject q : allQuestions(doc)) labels.put(q.optString("id"), q.optString("difficulty", "medium"));
+        Adaptive.Model model = Adaptive.build(adaptiveAnswers(courseId), labels);
+        Map<String, Double> best = new HashMap<>();
+        for (ContentValues r : store.db.rows("SELECT question_id, MAX(fraction) AS f FROM practice_attempts WHERE student_id = ? AND course_id = ? GROUP BY question_id", me.id, courseId))
+            best.put(r.getAsString("question_id"), r.getAsDouble("f") == null ? 0 : r.getAsDouble("f"));
+        List<String> ids = new ArrayList<>();
+        for (int i = 0; questions != null && i < questions.length(); i++) ids.add(questions.optJSONObject(i).optString("id"));
+        return Adaptive.rank(model, me.id, ids, labels, best);
     }
 
     public int practicedCount(String courseId, JSONArray questions) throws UserException {

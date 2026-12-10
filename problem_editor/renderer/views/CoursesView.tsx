@@ -10,13 +10,7 @@ import { Badge, Card, CommitInput, Empty, PageHeader } from '../components/ui';
 const STATUS_BADGE: Record<CourseStatus, 'gray' | 'amber' | 'blue' | 'green'> = { draft: 'gray', in_progress: 'amber', ready: 'blue', published: 'green' };
 const LANGUAGES: Array<[string, string]> = [
   ['en', 'English'],
-  ['zh', 'Chinese'],
-  ['ko', 'Korean'],
-  ['ja', 'Japanese'],
-  ['ru', 'Russian'],
-  ['fr', 'French'],
-  ['de', 'German'],
-  ['es', 'Spanish']
+  ['zh', 'Chinese']
 ];
 
 export function CoursesView() {
@@ -70,7 +64,7 @@ export function CoursesView() {
     if (!selected) return;
     const ok = await app.confirm({
       title: 'Delete course',
-      message: 'Delete "' + selected.title + '" with all chapters, sections, materials, questions and assessments?\nBuilt packages and licenses stay in their own lists. This cannot be undone.',
+      message: 'Delete "' + selected.title + '" with all chapters, sections, materials, questions and assessments?\nBuilt packages stay in their list. This cannot be undone.',
       confirmText: 'Delete course',
       danger: true
     });
@@ -207,6 +201,8 @@ export function CoursesView() {
                       {l}
                     </option>
                   ))}
+                  {/* An imported course may carry another language: keep showing it until it is changed. */}
+                  {!LANGUAGES.some(([v]) => v === selected.language) && <option value={selected.language}>{selected.language}</option>}
                 </select>
                 <label>Status</label>
                 <select className="select" value={selected.status} onChange={(e) => update({ status: e.target.value })}>

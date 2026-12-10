@@ -17,19 +17,15 @@ import { runJava, runPython, findJava, findPython } from './services/codeRunner'
 import { audit, Ctx } from './services/context';
 import { CourseService } from './services/courses';
 import { KeyStore } from './services/keyStore';
-import { LicenseService } from './services/licenses';
 import { MaterialService } from './services/materials';
 import { MediaService } from './services/media';
 import { PackageService } from './services/packages';
 import { QuestionService } from './services/questions';
-import { ReportService } from './services/reports';
 import { MATERIAL_KIND_FOR_ASSET } from './services/sanitize';
 import { SettingsService } from './services/settings';
 
 /** Window/OS operations implemented by main.ts. */
 export interface Shell {
-  printToPdf(): Promise<string | null>;
-  print(): Promise<void>;
   openPath(p: string): Promise<void>;
   showItemInFolder(p: string): void;
   relaunch(): void;
@@ -37,6 +33,8 @@ export interface Shell {
   getPrefs(): Preferences;
   updatePrefs(patch: Partial<Preferences>): Preferences;
   scheduleRestore(stagingDir: string): void;
+  /** Reads the text of a QR code in an image file, or null when none is found. */
+  decodeQrImage(file: string): string | null;
   electronVersion: string;
 }
 
@@ -49,9 +47,7 @@ export function createApi(ctx: Ctx, keys: KeyStore, shell: Shell) {
   const questions = new QuestionService(ctx, courses);
   const assessments = new AssessmentService(ctx, courses);
   const media = new MediaService(ctx, () => settings().storageQuotaGb * 1024 * 1024 * 1024);
-  const packages = new PackageService(ctx, courses, materials, questions, assessments, media, keys, settings);
-  const licenses = new LicenseService(ctx, keys, () => settings().qrErrorCorrection);
-  const reports = new ReportService(ctx, licenses);
+  const packages = new PackageService(ctx, courses, materials, questions, assessments, media, keys, settings, (file) => shell.decodeQrImage(file));
   const backup = new BackupService(ctx);
   questions.seedCategories();
 
@@ -206,34 +202,15 @@ export function createApi(ctx: Ctx, keys: KeyStore, shell: Shell) {
         return target;
       },
       licenseServerKey: () => packages.licenseServerFingerprint(),
-      importLicenseServerKey: () => packages.importLicenseServerKey(),
-      linkGenerator: (options: Record<string, unknown>) => packages.linkGenerator(options)
-    },
-    licenses: {
-      generate: (options: Record<string, unknown>) => licenses.generate(options),
-      list: (filter: Record<string, unknown>) => licenses.list(filter),
-      get: (id: string) => licenses.get(id),
-      stats: (courseId?: string) => licenses.stats(courseId),
-      qr: (id: string) => licenses.qr(id),
-      saveQr: (id: string) => licenses.saveQrImage(id),
-      bind: (id: string, request: string) => licenses.bind(id, request),
-      activate: (id: string) => licenses.activate(id),
-      extend: (id: string, validUntil: string | null) => licenses.extend(id, validUntil),
-      updateSale: (id: string, sale: Record<string, unknown>) => licenses.updateSale(id, sale),
-      revoke: (id: string) => licenses.revoke(id),
-      remove: (id: string) => licenses.remove(id),
-      validate: (qrText: string, licenseNumber: string | null, machineId: string) => licenses.validate(qrText, licenseNumber, machineId),
-      importRequests: () => licenses.importRequests(),
-      exportList: (filter: Record<string, unknown>) => licenses.exportList(filter),
-      sales: () => licenses.sales()
-    },
-    reports: {
-      generate: (filter: Record<string, unknown>) => reports.generate(filter),
-      importResults: () => reports.importResults(),
-      clearResults: () => reports.clearResults(),
-      exportExcel: (filter: Record<string, unknown>) => reports.exportExcel(filter),
-      exportPdf: () => shell.printToPdf(),
-      print: () => shell.print()
+      linkGenerator: (options: Record<string, unknown>) => packages.linkGenerator(options),
+      writeKeyFile: (id: string) => packages.writeKeyFile(id),
+      /** Optional organisation escrow key from the QR License Number Generator (.slsporg). */
+      organizationKey: () => packages.organizationKey(),
+      importOrganizationKey: async () => {
+        const files = await ctx.dialogs.openFiles({ title: 'Import organisation key', filters: [{ name: 'Organisation key', extensions: ['slsporg'] }], multiple: false });
+        return files.length ? packages.importOrganizationKey(files[0]) : null;
+      },
+      removeOrganizationKey: () => packages.removeOrganizationKey()
     },
     settings: {
       get: () => settings(),
@@ -339,10 +316,11 @@ const PERMISSIONS: Record<string, Permission | null> = {
   code: 'content',
   packages: 'packages',
   'packages.linkGenerator': 'licenses',
-  'packages.importLicenseServerKey': 'licenses',
+  'packages.writeKeyFile': 'licenses',
+  // Who can open the courses built here is an administrator decision.
+  'packages.importOrganizationKey': 'settings',
+  'packages.removeOrganizationKey': 'settings',
   licenses: 'licenses',
-  reports: 'reports',
-  'reports.clearResults': 'settings',
   settings: 'settings',
   'settings.get': null,
   'settings.prefs': null,

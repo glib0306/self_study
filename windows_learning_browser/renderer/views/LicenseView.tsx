@@ -10,7 +10,6 @@ import {
   Camera as CameraIcon,
   CheckCircle2,
   ClipboardCopy,
-  FileText,
   Image as ImageIcon,
   Infinity as InfinityIcon,
   Info,
@@ -18,8 +17,6 @@ import {
   Laptop,
   ListChecks,
   QrCode,
-  RefreshCw,
-  ScanLine,
   ShieldCheck,
   ShieldOff,
   ShoppingCart,
@@ -31,9 +28,9 @@ import { api } from '../lib/api';
 import { Translate, useApp, useLoad } from '../lib/app';
 import { errorMessage, formatDate, formatDateTime } from '../lib/format';
 import { Camera, CameraHandle } from '../components/Camera';
-import { Badge, Card, CourseIcon, Empty, Modal, PageHeader, Spinner, Tabs } from '../components/ui';
+import { Badge, Card, CourseIcon, Empty, Modal, PageHeader, QrImage, Spinner, Tabs } from '../components/ui';
 
-type Tab = 'status' | 'activate' | 'verify' | 'mine' | 'about';
+type Tab = 'status' | 'activate';
 
 type Inspection = Awaited<ReturnType<typeof api.licenses.inspect>>;
 
@@ -53,7 +50,7 @@ const SERVER_STATUS_LABEL: Record<string, string> = {
   revoked: 'Revoked by the administrator'
 };
 
-function QrScanner(props: { onText: (text: string) => void; onClose: () => void; t: Translate }) {
+export function QrScanner(props: { onText: (text: string) => void; onClose: () => void; t: Translate; title?: string; hint?: string }) {
   const cam = useRef<CameraHandle>(null);
   const [ready, setReady] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -69,9 +66,9 @@ function QrScanner(props: { onText: (text: string) => void; onClose: () => void;
     return () => window.clearInterval(timer);
   }, [ready]); // eslint-disable-line react-hooks/exhaustive-deps
   return (
-    <Modal title={props.t('Scan license QR code')} onClose={props.onClose} size="wide">
-      <Camera ref={cam} mirrored={false} height={360} onReady={() => setReady(true)} onError={(m) => setError(props.t(m))} overlay={<div className="qr-guide" />} />
-      <div className={'alert mt ' + (error ? 'error' : 'info')}>{error || props.t('Hold the license QR code in front of the camera.')}</div>
+    <Modal title={props.title || props.t('Scan license QR code')} onClose={props.onClose} size="wide">
+      <Camera ref={cam} mirrored={false} hd height={360} onReady={() => setReady(true)} onError={(m) => setError(props.t(m))} overlay={<div className="qr-guide" />} />
+      <div className={'alert mt ' + (error ? 'error' : 'info')}>{error || props.hint || props.t('Hold the license QR code in front of the camera.')}</div>
     </Modal>
   );
 }
@@ -90,11 +87,8 @@ function TokenInput(props: { value: string; onChange: (v: string) => void; t: Tr
         <button className="btn" onClick={() => app.run(() => api.licenses.readQrImage()).then((x) => x && props.onChange(x))} data-testid="qr-image">
           <ImageIcon size={16} /> {t('Open QR image')}
         </button>
-        <button className="btn" onClick={() => app.run(() => api.licenses.readLicenseFile()).then((x) => x && props.onChange(x))}>
-          <FileText size={16} /> {t('Open license file')}
-        </button>
       </div>
-      <textarea className="textarea mono small" rows={3} placeholder={t('...or paste the license code (SLSP1.... or SLSP2....)')} value={props.value} onChange={(e) => props.onChange(e.target.value.replace(/\s+/g, ''))} data-testid="token" />
+      <textarea className="textarea mono small" rows={3} placeholder={t('...or paste the license code (SLSP1..., SLSP2... or SLSP3...)')} value={props.value} onChange={(e) => props.onChange(e.target.value.replace(/\s+/g, ''))} data-testid="token" />
       {scan && (
         <QrScanner
           t={t}
@@ -144,12 +138,12 @@ function PurchasePanel(props: { course: CourseSummary | null; t: Translate; rebi
   if (!props.course) return <Empty title={t('Select a course')} />;
   return (
     <div className="row" style={{ alignItems: 'flex-start', gap: 18 }}>
-      <div className="qr-box lg">{req ? <img src={req.qrDataUrl} alt="Purchase request QR" data-testid="purchase-qr" /> : <Spinner />}</div>
+      <div className="qr-box lg">{req ? <QrImage src={req.qrDataUrl} hint={t('Click to enlarge for scanning')} closeHint={t('Click anywhere or press Esc to close.')} testId="purchase-qr" /> : <Spinner />}</div>
       <div className="col grow">
         <div className="small muted">
           {props.rebind
-            ? t('Send this request to your teacher or the license administrator to move your license to this device.')
-            : t('Show this QR code to your teacher or the license administrator, or send them the request file. It contains only the course and this device ID — no password or key.')}
+            ? t('Send this device ID to your teacher or the license administrator to move your license to this device.')
+            : t('Show this QR code or send this device ID to your teacher or the license administrator. It contains only the device ID — no password or key.')}
         </div>
         <div className="kv">
           <div>{t('Course')}</div>
@@ -166,9 +160,6 @@ function PurchasePanel(props: { course: CourseSummary | null; t: Translate; rebi
                   .then(() => app.notify(t('Device ID copied.'), 'success'))
                   .catch(() => app.notify(t('Could not copy to the clipboard. Select the device ID and copy it manually.'), 'error'))}>
             <ClipboardCopy size={16} /> {t('Copy device ID')}
-          </button>
-          <button className="btn" onClick={() => props.course && app.run(() => api.licenses.savePurchaseRequest(props.course!.courseId, props.rebind ? props.rebind.id : null)).then((p) => p && app.notify(t('Saved to {path}', { path: p }), 'success'))}>
-            <FileText size={16} /> {t('Save request file')}
           </button>
         </div>
       </div>
@@ -305,9 +296,6 @@ export function LicenseView() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [qr, setQr] = useState<string | null>(null);
   const [rebind, setRebind] = useState<LicenseInfo | null>(null);
-  const [verifyToken, setVerifyToken] = useState('');
-  const [verifyInfo, setVerifyInfo] = useState<Inspection | null>(null);
-  const [verifyError, setVerifyError] = useState<string | null>(null);
 
   const active = licenses.filter((l) => l.state === 'active');
   const blocked = licenses.filter((l) => !!l.serverStatus && (l.state === 'revoked' || l.state === 'deactivated'));
@@ -317,28 +305,6 @@ export function LicenseView() {
     setQr(null);
     if (sel) api.licenses.tokenQr(sel.id).then(setQr).catch(() => undefined);
   }, [sel && sel.id]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  useEffect(() => {
-    setVerifyInfo(null);
-    setVerifyError(null);
-    if (!verifyToken) return;
-    let alive = true;
-    api.licenses
-      .inspect(verifyToken)
-      .then((i) => alive && setVerifyInfo(i))
-      .catch((e) => alive && setVerifyError(errorMessage(e)));
-    return () => {
-      alive = false;
-    };
-  }, [verifyToken]);
-
-  const verify = async (l: LicenseInfo) => {
-    const r = await app.run(() => api.licenses.verify(l.courseId));
-    if (r) {
-      app.notify(r.state === 'active' ? t('License verified: authorized for this device.') : t(r.stateReason), r.state === 'active' ? 'success' : 'error');
-      reloadLicenses();
-    }
-  };
 
   const remove = async (l: LicenseInfo) => {
     const message = l.qrOnly
@@ -361,9 +327,6 @@ export function LicenseView() {
         tabs={[
           { id: 'status', label: t('License Status'), icon: ShieldCheck },
           { id: 'activate', label: t('Activate License'), icon: KeyRound },
-          { id: 'verify', label: t('Verify (QR)'), icon: ScanLine },
-          { id: 'mine', label: t('My Licenses'), icon: ListChecks },
-          { id: 'about', label: t('About Licensing'), icon: Info }
         ]}
         value={tab}
         onChange={setTab}
@@ -475,15 +438,12 @@ export function LicenseView() {
             </Card>
             <Card title={t('QR License')} icon={QrCode}>
               <div className="col" style={{ alignItems: 'center' }}>
-                <div className="qr-box lg">{qr ? <img src={qr} alt="License QR" /> : sel ? <Spinner /> : <QrCode size={48} color="var(--slate-300)" />}</div>
+                <div className="qr-box lg">{qr ? <QrImage src={qr} hint={t('Click to enlarge for scanning')} closeHint={t('Click anywhere or press Esc to close.')} testId="license-token-qr" crisp /> : sel ? <Spinner /> : <QrCode size={48} color="var(--slate-300)" />}</div>
                 <div className="small muted center">
                   {!sel || sel.qrOnly
                     ? t('This QR code activates the course on its licensed device. Keep it private.')
                     : t('This older license also needs its license number to activate the course again.')}
                 </div>
-                <button className="btn primary" disabled={!sel} onClick={() => sel && verify(sel)} data-testid="scan-verify">
-                  <ScanLine size={16} /> {t('Scan & Verify')}
-                </button>
               </div>
             </Card>
             <Card title={t('License Actions')} icon={ShieldCheck}>
@@ -494,9 +454,6 @@ export function LicenseView() {
                 <button className="action-btn" disabled={!sel} onClick={() => sel && setRebind(sel)}>
                   <Laptop size={18} /> {t('Rebind to This Device')}
                 </button>
-                <button className="action-btn" onClick={() => setTab('verify')}>
-                  <ScanLine size={18} /> {t('Verify License (QR)')}
-                </button>
                 <button className="action-btn" onClick={() => setTab('activate')}>
                   <ShoppingCart size={18} /> {t('Buy a course license')}
                 </button>
@@ -504,57 +461,11 @@ export function LicenseView() {
             </Card>
           </div>
           <Card title={t('Licensed Courses')} icon={ListChecks} className="mt">
-            <LicenseTable licenses={licenses} t={t} onVerify={verify} onRemove={remove} />
+            <LicenseTable licenses={licenses} t={t} onRemove={remove} />
           </Card>
         </>
       )}
       {tab === 'activate' && <ActivatePanel courses={courses} initialCourseId={app.params.courseId || null} t={t} onActivated={() => setTab('status')} />}
-      {tab === 'verify' && (
-        <div className="grid cols-2">
-          <Card title={t('Verify a license QR code')} icon={ScanLine}>
-            <TokenInput value={verifyToken} onChange={setVerifyToken} t={t} />
-            <div className="mt">
-              <InspectionBox info={verifyInfo} error={verifyError} t={t} />
-            </div>
-          </Card>
-          <Card title={t('Verify installed licenses')} icon={ShieldCheck}>
-            {licenses.length === 0 ? (
-              <Empty title={t('No license activated yet')} />
-            ) : (
-              licenses.map((l) => (
-                <div key={l.id} className="row mb">
-                  <span className="grow ellipsis">{l.courseTitle}</span>
-                  {stateBadge(l, t)}
-                  <button className="btn sm" onClick={() => verify(l)}>
-                    <RefreshCw size={14} /> {t('Verify')}
-                  </button>
-                </div>
-              ))
-            )}
-          </Card>
-        </div>
-      )}
-      {tab === 'mine' && (
-        <Card title={t('My Licenses')} icon={ListChecks}>
-          <LicenseTable licenses={licenses} t={t} onVerify={verify} onRemove={remove} full />
-        </Card>
-      )}
-      {tab === 'about' && (
-        <Card title={t('About Licensing')} icon={Info}>
-          <div className="about-text">
-            <p>{t('Each course package is encrypted. To open a course on this computer you need a license for it, issued by your teacher or the course provider.')}</p>
-            <ol>
-              <li>{t('Import the course package (.pau) on the My Courses or Downloads page.')}</li>
-              <li>{t('On Activate License, show the purchase QR code or send the request file. It contains only the course and this device ID.')}</li>
-              <li>{t('You receive a license QR code (as an image or a license file).')}</li>
-              <li>{t('Scan, open or paste the QR code and activate. No number needs to be typed. The license is verified (publisher signature, course version, this device and the validity date) before the course opens.')}</li>
-              <li>{t('Older licenses were issued with a separate license number: the app asks for it only when such a QR code is read.')}</li>
-            </ol>
-            <p>{t('Licenses are checked again every time a course is opened. Licenses for another device, another course version, expired licenses or modified licenses are rejected.')}</p>
-            <p>{t('Your device ID is derived from the Windows installation and reveals no hardware serial numbers.')}</p>
-          </div>
-        </Card>
-      )}
       {rebind && (
         <Modal title={t('Rebind to This Device')} onClose={() => setRebind(null)} size="wide">
           <PurchasePanel course={courses.find((c) => c.courseId === rebind.courseId) || null} t={t} rebind={rebind} />
@@ -565,7 +476,7 @@ export function LicenseView() {
   );
 }
 
-function LicenseTable(props: { licenses: LicenseInfo[]; t: Translate; onVerify: (l: LicenseInfo) => void; onRemove: (l: LicenseInfo) => void; full?: boolean }) {
+function LicenseTable(props: { licenses: LicenseInfo[]; t: Translate; onRemove: (l: LicenseInfo) => void; full?: boolean }) {
   const t = props.t;
   if (props.licenses.length === 0) return <Empty title={t('No license activated yet')} />;
   return (
@@ -600,9 +511,6 @@ function LicenseTable(props: { licenses: LicenseInfo[]; t: Translate; onVerify: 
               <td title={t(l.stateReason) + (l.serverReason ? ' (' + l.serverReason + ')' : '')}>{stateBadge(l, t)}</td>
               <td>
                 <div className="row" style={{ gap: 4 }}>
-                  <button className="btn sm" onClick={() => props.onVerify(l)}>
-                    {t('Verify')}
-                  </button>
                   {props.full && (
                     <button className="icon-btn danger" title={t('Deactivate')} onClick={() => props.onRemove(l)}>
                       <Trash2 size={16} />

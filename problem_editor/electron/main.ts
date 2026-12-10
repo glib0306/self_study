@@ -6,9 +6,10 @@
  * channel (see preload.ts and api.ts). Navigation, new windows and device
  * permission requests are blocked.
  */
-import { app, BrowserWindow, dialog, ipcMain, Menu, protocol, safeStorage, session, shell } from 'electron';
+import { app, BrowserWindow, dialog, ipcMain, Menu, nativeImage, protocol, safeStorage, session, shell } from 'electron';
 import * as fs from 'fs';
 import * as path from 'path';
+import jsQR from 'jsqr';
 import { ASSET_SCHEME } from '../shared/domain';
 import { createApi, dispatch, Shell } from './api';
 import { Db } from './db/database';
@@ -17,6 +18,7 @@ import { AuthService } from './services/auth';
 import { applyStaged } from './services/backup';
 import { Ctx, Dialogs } from './services/context';
 import { KeyStore } from './services/keyStore';
+import { databaseCodec } from './services/dbCodec';
 import { runSelfTest } from './selfTest';
 import { UserError } from './util/common';
 
@@ -130,6 +132,25 @@ function makeDialogs(): Dialogs {
   };
 }
 
+/** Decodes a QR code from an image file (PNG/JPEG/BMP/GIF) with jsQR, as in the Learning Explorer. */
+function decodeQrFile(file: string): string | null {
+  if (fs.statSync(file).size > 20 * 1024 * 1024) throw new UserError('The image is too large.');
+  let img = nativeImage.createFromPath(file);
+  if (img.isEmpty()) throw new UserError('The image could not be read.');
+  if (img.getSize().width > 1600) img = img.resize({ width: 1600, quality: 'best' });
+  const { width, height } = img.getSize();
+  const bgra = img.toBitmap();
+  const rgba = new Uint8ClampedArray(width * height * 4);
+  for (let i = 0; i < width * height; i += 1) {
+    rgba[i * 4] = bgra[i * 4 + 2];
+    rgba[i * 4 + 1] = bgra[i * 4 + 1];
+    rgba[i * 4 + 2] = bgra[i * 4];
+    rgba[i * 4 + 3] = 255;
+  }
+  const code = jsQR(rgba, width, height, { inversionAttempts: 'attemptBoth' });
+  return code ? code.data : null;
+}
+
 async function start(): Promise<void> {
   const userData = app.getPath('userData');
   const staging = path.join(userData, 'restore-staging');
@@ -142,7 +163,12 @@ async function start(): Promise<void> {
   Object.keys(p.paths).forEach((k) => fs.mkdirSync((p.paths as unknown as Record<string, string>)[k], { recursive: true }));
 
   const wasmDir = path.join(path.dirname(require.resolve('sql.js')));
-  db = await Db.open(dbFile, wasmDir);
+  const protector = {
+    isAvailable: () => safeStorage.isEncryptionAvailable(),
+    encrypt: (plain: string) => safeStorage.encryptString(plain),
+    decrypt: (data: Buffer) => safeStorage.decryptString(data)
+  };
+  db = await Db.open(dbFile, wasmDir, databaseCodec(path.join(userData, 'keys'), protector));
 
   const ctx: Ctx = {
     db,
@@ -155,27 +181,10 @@ async function start(): Promise<void> {
       if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('pe:event', event, payload);
     }
   };
-  const keys = new KeyStore(path.join(userData, 'keys'), {
-    isAvailable: () => safeStorage.isEncryptionAvailable(),
-    encrypt: (plain) => safeStorage.encryptString(plain),
-    decrypt: (data) => safeStorage.decryptString(data)
-  });
+  const keys = new KeyStore(path.join(userData, 'keys'), protector);
   const shellImpl: Shell = {
     electronVersion: process.versions.electron,
-    async printToPdf() {
-      if (!mainWindow) return null;
-      const r = await dialog.showSaveDialog(mainWindow, { title: 'Export PDF', defaultPath: 'report-' + new Date().toISOString().slice(0, 10) + '.pdf', filters: [{ name: 'PDF', extensions: ['pdf'] }] });
-      if (r.canceled || !r.filePath) return null;
-      const pdf = await mainWindow.webContents.printToPDF({ printBackground: true, landscape: true, pageSize: 'A4' });
-      fs.writeFileSync(r.filePath, pdf);
-      return r.filePath;
-    },
-    print() {
-      return new Promise((resolve) => {
-        if (!mainWindow) return resolve();
-        mainWindow.webContents.print({ printBackground: true }, () => resolve());
-      });
-    },
+    decodeQrImage: decodeQrFile,
     async openPath(target) {
       const err = await shell.openPath(target);
       if (err) throw new UserError(err);

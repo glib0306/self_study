@@ -1,3 +1,4 @@
+import { AdaptiveHint } from './adaptive';
 /**
  * Types of the Windows Learning Browser ("Learning Explorer") shared by the
  * Electron main process and the renderer. Course content types come from
@@ -33,6 +34,17 @@ export const FACE_DESCRIPTOR_LENGTH = 128;
 /** SRS 6.3: "When a student starts learning, the initial learning score must be 500 points." */
 export const INITIAL_LEARNING_SCORE = 500;
 
+/** Learning score of the signed-in student and whether studying is blocked (score 0 or less). */
+export interface ScoreStatus {
+  score: number;
+  blocked: boolean;
+  /** Device ID to give the administrator for a score code. */
+  deviceId: string;
+  username: string;
+  /** Learning Explorer was found modified: learning is locked until an unlock code is entered. */
+  cracked?: boolean;
+}
+
 export interface ScoreRules {
   minScore: number;
   maxScore: number;
@@ -48,8 +60,14 @@ export interface ScoreRules {
   firstAttemptOnly: boolean;
 }
 
+/**
+ * The learning score rules. They are fixed (not editable in Settings). The
+ * score may fall to minScore (-100); below SCORE_MIN_TO_STUDY (1, shared/license.ts)
+ * the student cannot study until a score code from the QR License Number
+ * Generator adds points.
+ */
 export const DEFAULT_SCORE_RULES: ScoreRules = {
-  minScore: 0,
+  minScore: -100,
   maxScore: 1000,
   sectionCompleted: 5,
   practiceCorrect: 2,
@@ -87,10 +105,6 @@ export interface BrowserSettings {
   language: UiLanguage;
   rememberLastCourse: boolean;
   startWithHome: boolean;
-  autoContinue: boolean;
-  showProgress: boolean;
-  enableNotes: boolean;
-  autoSaveReading: boolean;
   /** Reader font size in percent. */
   fontScale: number;
   /** Folder the imported .pau packages are kept in. */
@@ -103,9 +117,6 @@ export interface BrowserSettings {
   /** Show correct answers after checking a practice question. */
   practiceRevealAnswers: boolean;
   scoreRules: ScoreRules;
-  pythonPath: string;
-  javaHome: string;
-  codeTimeoutSeconds: number;
 }
 
 /* ------------------------------------------------------------------ */
@@ -317,6 +328,8 @@ export interface SectionView {
   chapterSectionCount: number;
   practicesCompleted: number;
   practiceCount: number;
+  /** Adaptive practice (shared/adaptive.ts): questions are listed in the recommended order. */
+  practiceHints: Record<string, AdaptiveHint>;
   assessmentPercent: number | null;
 }
 

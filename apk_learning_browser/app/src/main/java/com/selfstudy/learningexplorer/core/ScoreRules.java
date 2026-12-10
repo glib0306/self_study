@@ -4,14 +4,17 @@ import org.json.JSONException;
 import org.json.JSONObject;
 
 /**
- * Configurable learning-score rules (SRS 6.3), the same fields, defaults,
- * limits and formulas as the Windows Learning Browser
- * (shared/browser.ts DEFAULT_SCORE_RULES, electron/services/scoreEngine.ts).
+ * Learning-score rules (SRS 6.3), the same fields, values and formulas as the
+ * Windows Learning Explorer (shared/browser.ts DEFAULT_SCORE_RULES,
+ * electron/services/scoreEngine.ts). The rules are fixed: nobody can change
+ * them on the device. The score can fall to -100; at 0 or less studying is locked
+ * until a score code ({@link ScoreCode}) from the license administrator adds
+ * points.
  */
 public final class ScoreRules {
     public static final int INITIAL_SCORE = 500;
 
-    public int minScore = 0;
+    public int minScore = -100;
     public int maxScore = 1000;
     public int sectionCompleted = 5;
     public int practiceCorrect = 2;
@@ -54,47 +57,5 @@ public final class ScoreRules {
             throw new IllegalStateException(e);
         }
         return o;
-    }
-
-    private static int intIn(JSONObject o, String k, int def, int lo, int hi) throws UserException {
-        if (!o.has(k)) return def;
-        double v = o.optDouble(k, Double.NaN);
-        if (Double.isNaN(v) || Double.isInfinite(v) || v < lo || v > hi) throw new UserException("Score rule \"" + k + "\" must be between " + lo + " and " + hi + ".");
-        return (int) Math.floor(v + 0.5);
-    }
-
-    /** Validates a rule set; missing fields keep the values of {@code base}. */
-    public static ScoreRules validate(JSONObject o, ScoreRules base) throws UserException {
-        ScoreRules r = new ScoreRules();
-        r.minScore = intIn(o, "minScore", base.minScore, 0, 100000);
-        r.maxScore = intIn(o, "maxScore", base.maxScore, 1, 100000);
-        r.sectionCompleted = intIn(o, "sectionCompleted", base.sectionCompleted, -1000, 1000);
-        r.practiceCorrect = intIn(o, "practiceCorrect", base.practiceCorrect, -1000, 1000);
-        r.practiceWrong = intIn(o, "practiceWrong", base.practiceWrong, -1000, 1000);
-        r.examPassed = intIn(o, "examPassed", base.examPassed, -1000, 1000);
-        r.examFailed = intIn(o, "examFailed", base.examFailed, -1000, 1000);
-        r.examPerfect = intIn(o, "examPerfect", base.examPerfect, -1000, 1000);
-        if (o.has("examPercentFactor")) {
-            double f = o.optDouble("examPercentFactor", Double.NaN);
-            if (Double.isNaN(f) || f < 0 || f > 100) throw new UserException("Score rule \"examPercentFactor\" must be between 0 and 100.");
-            r.examPercentFactor = Math.floor(f * 100 + 0.5) / 100;
-        } else r.examPercentFactor = base.examPercentFactor;
-        if (o.has("firstAttemptOnly")) {
-            Object v = o.opt("firstAttemptOnly");
-            if (!(v instanceof Boolean)) throw new UserException("Invalid score rule firstAttemptOnly.");
-            r.firstAttemptOnly = (Boolean) v;
-        } else r.firstAttemptOnly = base.firstAttemptOnly;
-        if (r.minScore >= r.maxScore) throw new UserException("The minimum score must be lower than the maximum score.");
-        if (r.minScore > INITIAL_SCORE || r.maxScore < INITIAL_SCORE) throw new UserException("The score range must include the initial score of 500 points.");
-        return r;
-    }
-
-    public static ScoreRules fromJson(String json) {
-        if (json == null) return defaults();
-        try {
-            return validate(new JSONObject(json), defaults());
-        } catch (Exception e) {
-            return defaults();
-        }
     }
 }

@@ -3,6 +3,7 @@ package com.selfstudy.learningexplorer.data;
 import android.content.ContentValues;
 
 import com.selfstudy.learningexplorer.core.Bytes;
+import com.selfstudy.learningexplorer.core.CourseCatalog;
 import com.selfstudy.learningexplorer.core.LicenseToken;
 import com.selfstudy.learningexplorer.core.PauPackage;
 import com.selfstudy.learningexplorer.core.UserException;
@@ -55,6 +56,8 @@ public final class Library {
         public String publisherFp;
         public String importedAt;
         public JSONObject meta;
+        /** SHA-256 of the signed header bytes (header_json holds them as UTF-8 text). */
+        public String headerSha256;
 
         Pkg(ContentValues r) {
             id = r.getAsString("id");
@@ -66,6 +69,8 @@ public final class Library {
             fileSize = r.getAsLong("file_size");
             publisherFp = r.getAsString("publisher_fp");
             importedAt = r.getAsString("imported_at");
+            String h = r.getAsString("header_json");
+            headerSha256 = h == null ? null : Bytes.sha256Hex(Bytes.utf8(h));
             try {
                 meta = r.getAsString("meta_json") == null ? null : new JSONObject(r.getAsString("meta_json"));
             } catch (Exception e) {
@@ -167,6 +172,168 @@ public final class Library {
         lockAll();
     }
 
+    /* ---------------- course lists (.pcs) ---------------- */
+
+    /** A course of an imported course list, with what is installed on this device. */
+    public static final class CatalogCourse {
+        public String packageId;
+        public String courseId;
+        public String title;
+        public String code;
+        public String versionLabel;
+        public String fileName;
+        public long size;
+        public String headerSha256;
+        public Double price;
+        public String currency;
+        public String issuerName;
+        /** "this" (this package is installed), "other" (another version) or null. */
+        public String installed;
+    }
+
+    /** Result of installing one chosen course. */
+    public static final class InstallOutcome {
+        public String packageId;
+        public String title;
+        public boolean ok;
+        public String message;
+    }
+
+    /** A .pau file the student can install from (a file in the walbong folder, a picked document). */
+    public interface PackageSource {
+        String name();
+
+        long size();
+
+        InputStream open() throws Exception;
+    }
+
+    /** The generator whose course list names exactly this package (id and header), when that generator is trusted. */
+    public String catalogIssuer(String packageId, String headerSha256) {
+        if (packageId == null || headerSha256 == null) return null;
+        return store.db.scalar("SELECT c.issuer_fp FROM catalog_courses c JOIN publishers p ON p.fingerprint = c.issuer_fp WHERE c.package_id = ? AND c.header_sha256 = ?",
+            packageId, headerSha256);
+    }
+
+    /** A package opens when its publisher is trusted or a trusted course list names it. */
+    public boolean packageTrusted(Pkg p) {
+        return isTrusted(p.publisherFp) || catalogIssuer(p.id, p.headerSha256) != null;
+    }
+
+    /**
+     * Imports a course list: checks its signature, trusts the generator key and
+     * remembers the listed courses (replacing that generator's earlier list).
+     */
+    public CourseCatalog importCatalog(String text) throws UserException {
+        final CourseCatalog c = CourseCatalog.parse(text);
+        try {
+            store.db.tx(() -> {
+                store.db.exec("INSERT OR REPLACE INTO publishers (fingerprint, name, der, source, trusted_at) VALUES (?, ?, ?, ?, ?)",
+                    c.issuerFingerprint, c.issuerName + " (course list)", Bytes.base64(c.issuerKey), "file", LicenseToken.isoNow());
+                store.db.exec("DELETE FROM catalog_courses WHERE issuer_fp = ?", c.issuerFingerprint);
+                for (CourseCatalog.Course x : c.courses)
+                    store.db.exec("INSERT OR REPLACE INTO catalog_courses (package_id, course_id, title, code, version, version_label, file_name, size, header_sha256, publisher_fp, issuer_fp,"
+                            + " issuer_name, price, currency, imported_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                        x.packageId, x.courseId, x.title, x.code, x.version, x.versionLabel, x.fileName, x.size, x.headerSha256, x.publisherFingerprint, c.issuerFingerprint,
+                        c.issuerName, x.price, x.currency, LicenseToken.isoNow());
+            });
+        } catch (UserException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new UserException("The course list could not be saved.");
+        }
+        lockAll();
+        store.audit("import", "catalog", c.issuerFingerprint, c.issuerName + " (" + c.courses.size() + " courses)");
+        store.activity("import", "Imported course list", c.issuerName + ": " + c.courses.size() + " course(s)");
+        return c;
+    }
+
+    /** The courses of the imported course lists. */
+    public List<CatalogCourse> catalog() {
+        List<CatalogCourse> out = new ArrayList<>();
+        for (ContentValues r : store.db.rows("SELECT package_id, course_id, title, code, version_label, file_name, size, header_sha256, price, currency, issuer_name FROM catalog_courses ORDER BY title COLLATE NOCASE, version")) {
+            CatalogCourse c = new CatalogCourse();
+            c.packageId = r.getAsString("package_id");
+            c.courseId = r.getAsString("course_id");
+            c.title = r.getAsString("title");
+            c.code = r.getAsString("code");
+            c.versionLabel = r.getAsString("version_label");
+            c.fileName = r.getAsString("file_name");
+            c.size = r.getAsLong("size");
+            c.headerSha256 = r.getAsString("header_sha256");
+            c.price = r.getAsString("price") == null ? null : Double.valueOf(r.getAsString("price"));
+            c.currency = r.getAsString("currency");
+            c.issuerName = r.getAsString("issuer_name");
+            Pkg p = find(c.courseId);
+            c.installed = p == null ? null : p.id.equals(c.packageId) ? "this" : "other";
+            out.add(c);
+        }
+        return out;
+    }
+
+    private static String headerOf(PackageSource s) {
+        try (InputStream in = s.open()) {
+            return CourseCatalog.headerSha256(in);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /**
+     * Installs the chosen courses of the course lists from the given .pau files
+     * (found by file name, otherwise by their signed header). Runs on a worker thread.
+     */
+    public List<InstallOutcome> installFromCatalog(List<String> packageIds, List<PackageSource> files) {
+        List<InstallOutcome> out = new ArrayList<>();
+        Map<PackageSource, String> headers = new LinkedHashMap<>();
+        for (String id : packageIds) {
+            InstallOutcome o = new InstallOutcome();
+            o.packageId = id;
+            out.add(o);
+            CatalogCourse c = null;
+            for (CatalogCourse x : catalog()) if (x.packageId.equals(id)) c = x;
+            if (c == null) {
+                o.message = "Not in a course list.";
+                continue;
+            }
+            o.title = c.title;
+            if ("this".equals(c.installed)) {
+                o.ok = true;
+                o.message = "Already installed";
+                continue;
+            }
+            PackageSource match = null;
+            for (int pass = 0; pass < 2 && match == null; pass++)
+                for (PackageSource f : files) {
+                    // First the file the list names, then any other .pau (renamed copies).
+                    if ((pass == 0) != f.name().equals(c.fileName)) continue;
+                    String h = headers.get(f);
+                    if (h == null && !headers.containsKey(f)) {
+                        h = headerOf(f);
+                        headers.put(f, h);
+                    }
+                    if (c.headerSha256.equals(h)) {
+                        match = f;
+                        break;
+                    }
+                }
+            if (match == null) {
+                o.message = c.fileName + " was not found. Copy the .pau files of the course list into the walbong folder.";
+                continue;
+            }
+            try (InputStream in = match.open()) {
+                ImportResult r = importStream(in, match.size(), null);
+                o.ok = r.packageId.equals(c.packageId);
+                o.message = o.ok ? "Installed" : "The file does not match the course list.";
+            } catch (UserException e) {
+                o.message = e.getMessage();
+            } catch (Exception e) {
+                o.message = "The file could not be read.";
+            }
+        }
+        return out;
+    }
+
     /* ---------------- packages ---------------- */
 
     public List<Pkg> packages() {
@@ -191,7 +358,9 @@ public final class Library {
         if (r == null) return null;
         try {
             JSONObject h = new JSONObject(r.getAsString("header_json"));
-            return new LicenseToken.PackageInfo(r.getAsString("course_id"), r.getAsString("id"), h.getJSONObject("encryption").getString("keyId"), r.getAsString("publisher_fp"));
+            String id = r.getAsString("id");
+            return new LicenseToken.PackageInfo(r.getAsString("course_id"), id, h.getJSONObject("encryption").getString("keyId"), r.getAsString("publisher_fp"),
+                catalogIssuer(id, Bytes.sha256Hex(Bytes.utf8(r.getAsString("header_json")))));
         } catch (Exception e) {
             return null;
         }
@@ -247,7 +416,7 @@ public final class Library {
                 same.title = pau.courseTitle;
                 same.packageId = pau.packageId;
                 same.replaced = false;
-                same.untrustedFingerprint = isTrusted(pau.publisherFingerprint) ? null : pau.publisherFingerprint;
+                same.untrustedFingerprint = trustedOnImport(pau) ? null : pau.publisherFingerprint;
                 return same;
             }
             File target = new File(store.coursesDir, pau.courseId.replaceAll("[^A-Za-z0-9_-]", "_") + "-" + pau.packageId.substring(0, Math.min(8, pau.packageId.length())) + ".pau");
@@ -262,7 +431,7 @@ public final class Library {
             r.title = pau.courseTitle;
             r.packageId = pau.packageId;
             r.replaced = existing != null;
-            r.untrustedFingerprint = isTrusted(pau.publisherFingerprint) ? null : pau.publisherFingerprint;
+            r.untrustedFingerprint = trustedOnImport(pau) ? null : pau.publisherFingerprint;
             try {
                 store.db.tx(() -> {
                     store.db.exec("DELETE FROM packages WHERE course_id = ?", pau.courseId);
@@ -287,12 +456,16 @@ public final class Library {
         }
     }
 
+    private boolean trustedOnImport(PauPackage pau) {
+        return isTrusted(pau.publisherFingerprint) || catalogIssuer(pau.packageId, Bytes.sha256Hex(pau.headerBytes)) != null;
+    }
+
     /** Re-verifies an installed package file (signature and all hashes). */
     public void verifyInstalled(String courseId) throws UserException {
         Pkg p = packageFor(courseId);
         try (PauPackage pau = PauPackage.open(new File(p.filePath))) {
             if (!pau.packageId.equals(p.id)) throw new UserException("The installed package file was replaced.");
-            if (!isTrusted(pau.publisherFingerprint)) throw new UserException("The publisher of this course is not trusted yet.");
+            if (!packageTrusted(p)) throw new UserException("The publisher of this course is not trusted yet.");
         }
     }
 
@@ -339,8 +512,9 @@ public final class Library {
     public synchronized JSONObject load(String courseId) throws UserException {
         JSONObject doc = loaded.get(courseId);
         if (doc != null) return doc;
+        store.integrity.requireNotLocked();
         Pkg p = packageFor(courseId);
-        if (!isTrusted(p.publisherFp)) throw new UserException("The publisher of this course is not trusted yet. Confirm its fingerprint on My Courses.");
+        if (!packageTrusted(p)) throw new UserException("The publisher of this course is not trusted yet. Import the course list (.pcs) or confirm its fingerprint on My Courses.");
         byte[] key = keys.contentKey(courseId);
         try {
             doc = opened(p).decryptCourse(key);

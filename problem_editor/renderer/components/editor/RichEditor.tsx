@@ -34,8 +34,12 @@ import {
   Link as LinkIcon,
   List,
   ListOrdered,
+  Merge,
   Minus,
+  Square as SquareIcon,
+  PanelTop,
   Quote,
+  Split,
   Redo2,
   Rows,
   Sigma,
@@ -50,7 +54,7 @@ import {
 import { RichDoc } from '../../../shared/domain';
 import { useApp } from '../../lib/app';
 import { AssetPicker } from '../AssetPicker';
-import { AssetImage, FontSize, MATH_EDIT_EVENT, MathBlock, MathEditDetail, MathInline, RunnableCodeBlock } from './extensions';
+import { AssetImage, BOX_SHAPES, BOX_TONES, FontSize, MATH_EDIT_EVENT, MathBlock, MathEditDetail, MathInline, QuoteBox, RunnableCodeBlock } from './extensions';
 import { FormulaDialog } from './FormulaDialog';
 
 export const FONTS = ['Segoe UI', 'Arial', 'Times New Roman', 'Georgia', 'Verdana', 'Tahoma', 'Courier New', 'Consolas', 'Microsoft YaHei', 'SimSun'];
@@ -80,12 +84,14 @@ export const RichEditor = React.forwardRef<RichEditorHandle, Props>(function Ric
   const onChange = useRef(props.onChange);
   onChange.current = props.onChange;
   const [picker, setPicker] = useState(false);
+  const [boxMenu, setBoxMenu] = useState(false);
   const [math, setMath] = useState<MathEditDetail | { pos: -1; latex: string; block: boolean } | null>(null);
   const [, force] = useState(0);
 
   const editor = useEditor({
     extensions: [
-      StarterKit.configure({ codeBlock: false }),
+      StarterKit.configure({ codeBlock: false, blockquote: false }),
+      QuoteBox,
       Underline,
       TextAlign.configure({ types: ['heading', 'paragraph'] }),
       TextStyle,
@@ -126,6 +132,15 @@ export const RichEditor = React.forwardRef<RichEditorHandle, Props>(function Ric
     return () => dom.removeEventListener(MATH_EDIT_EVENT, handler);
   }, [editor]);
 
+  useEffect(() => {
+    if (!boxMenu) return;
+    const close = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement).closest('.tb-box-wrap')) setBoxMenu(false);
+    };
+    document.addEventListener('mousedown', close);
+    return () => document.removeEventListener('mousedown', close);
+  }, [boxMenu]);
+
   const insertFormula = (latex: string, block: boolean) => {
     if (!editor) return;
     editor.chain().focus().insertContent({ type: block ? 'mathBlock' : 'mathInline', attrs: { latex } }).run();
@@ -157,6 +172,14 @@ export const RichEditor = React.forwardRef<RichEditorHandle, Props>(function Ric
     : 'p';
   const textStyle = editor.getAttributes('textStyle') as { fontFamily?: string; fontSize?: string; color?: string };
   const inTable = editor.isActive('table');
+  const inBox = editor.isActive('blockquote');
+  const box = editor.getAttributes('blockquote') as { tone?: string | null; shape?: string | null };
+  /** Styles the box around the cursor; outside a box, first puts the current paragraph, list or formula into one. */
+  const styleBox = (attrs: { tone?: string; shape?: string }) => {
+    const chain = editor.chain().focus();
+    if (!inBox) chain.wrapIn('blockquote');
+    chain.updateAttributes('blockquote', attrs).run();
+  };
   const editable = props.editable !== false;
 
   const setLink = async () => {
@@ -250,7 +273,53 @@ export const RichEditor = React.forwardRef<RichEditorHandle, Props>(function Ric
           <span className="sep" />
           {btn(editor.isActive('bulletList'), 'Bulleted list', () => editor.chain().focus().toggleBulletList().run(), <List size={17} />)}
           {btn(editor.isActive('orderedList'), 'Numbered list', () => editor.chain().focus().toggleOrderedList().run(), <ListOrdered size={17} />)}
-          {btn(editor.isActive('blockquote'), 'Quote', () => editor.chain().focus().toggleBlockquote().run(), <Quote size={17} />)}
+          {btn(inBox, 'Quote box', () => editor.chain().focus().toggleBlockquote().run(), <Quote size={17} />)}
+          <span className="tb-box-wrap">
+            {btn(boxMenu || inBox, 'Box: colour and shape', () => setBoxMenu((v) => !v), <SquareIcon size={17} />)}
+            {boxMenu && (
+              <div className="tb-box-menu" onMouseDown={(e) => e.preventDefault()}>
+                <div className="tb-box-title">{inBox ? 'Box colour' : 'Put this paragraph in a box'}</div>
+                <div className="tb-box-row">
+                  {BOX_TONES.map((t) => (
+                    <button
+                      key={t.id}
+                      className={'tb-swatch' + (inBox && (box.tone || 'blue') === t.id ? ' active' : '')}
+                      title={t.label}
+                      data-tone={t.id}
+                      style={{ background: t.color }}
+                      onClick={() => styleBox({ tone: t.id })}
+                    />
+                  ))}
+                </div>
+                <div className="tb-box-title">Shape</div>
+                <div className="tb-box-shapes">
+                  {BOX_SHAPES.map((sh) => (
+                    <button
+                      key={sh.id}
+                      className={'tb-shape' + (inBox && (box.shape || 'bar') === sh.id ? ' active' : '')}
+                      data-shape={sh.id}
+                      title={sh.label}
+                      onClick={() => styleBox({ shape: sh.id })}
+                    >
+                      <span className="tb-shape-preview" data-shape={sh.id} data-tone={(inBox && box.tone) || 'blue'} />
+                      {sh.label}
+                    </button>
+                  ))}
+                </div>
+                {inBox && (
+                  <button
+                    className="btn sm tb-box-remove"
+                    onClick={() => {
+                      editor.chain().focus().lift('blockquote').run();
+                      setBoxMenu(false);
+                    }}
+                  >
+                    Remove box
+                  </button>
+                )}
+              </div>
+            )}
+          </span>
           <span className="sep" />
           {btn(editor.isActive('link'), 'Link', setLink, <LinkIcon size={17} />)}
           {btn(false, 'Insert image', () => setPicker(true), <ImageIcon size={17} />)}
@@ -263,6 +332,9 @@ export const RichEditor = React.forwardRef<RichEditorHandle, Props>(function Ric
               {btn(false, 'Add column', () => editor.chain().focus().addColumnAfter().run(), <Columns size={17} />)}
               {btn(false, 'Delete row', () => editor.chain().focus().deleteRow().run(), <span className="small">−R</span>)}
               {btn(false, 'Delete column', () => editor.chain().focus().deleteColumn().run(), <span className="small">−C</span>)}
+              {btn(false, 'Merge cells (first drag across the cells to select them)', () => editor.chain().focus().mergeCells().run(), <Merge size={17} />, !editor.can().mergeCells())}
+              {btn(false, 'Split merged cell', () => editor.chain().focus().splitCell().run(), <Split size={17} />, !editor.can().splitCell())}
+              {btn(false, 'Header row on/off', () => editor.chain().focus().toggleHeaderRow().run(), <PanelTop size={17} />)}
               {btn(false, 'Delete table', () => editor.chain().focus().deleteTable().run(), <Trash2 size={17} />)}
             </>
           )}

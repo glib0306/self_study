@@ -4,40 +4,31 @@ import {
   BookOpen,
   FileText,
   GraduationCap,
-  Home,
   Image as ImageIcon,
-  LineChart,
   ListChecks,
   LogOut,
   Package,
-  QrCode,
   Settings
 , LucideIcon } from 'lucide-react';
 import { AppSettings, Permission, ROLE_LABELS, User } from '../shared/domain';
 import { api } from './lib/api';
 import { AppProvider, NavParams, PageId, runBeforeLeave, useApp } from './lib/app';
 import { errorMessage, initials } from './lib/format';
-import { DashboardView } from './views/DashboardView';
 import { CoursesView } from './views/CoursesView';
 import { ContentEditorView } from './views/ContentEditorView';
 import { QuestionBankView } from './views/QuestionBankView';
 import { AssessmentsView } from './views/AssessmentsView';
 import { PackagesView } from './views/PackagesView';
 import { MediaView } from './views/MediaView';
-import { LicensingView } from './views/LicensingView';
-import { ReportsView } from './views/ReportsView';
 import { SettingsView } from './views/SettingsView';
 
 const NAV: Array<{ id: PageId; label: string; icon: LucideIcon; permission: Permission | null }> = [
-  { id: 'dashboard', label: 'Dashboard', icon: Home, permission: null },
   { id: 'courses', label: 'Courses', icon: BookOpen, permission: 'content' },
   { id: 'content', label: 'Content Editor', icon: FileText, permission: 'content' },
   { id: 'questions', label: 'Question Bank', icon: ListChecks, permission: 'questions' },
   { id: 'assessments', label: 'Assessments', icon: BarChart3, permission: 'assessments' },
   { id: 'packages', label: 'Package & Export', icon: Package, permission: 'packages' },
   { id: 'media', label: 'Media & Files', icon: ImageIcon, permission: 'media' },
-  { id: 'licensing', label: 'Licensing (QR)', icon: QrCode, permission: 'licenses' },
-  { id: 'reports', label: 'Reports', icon: LineChart, permission: 'reports' },
   { id: 'settings', label: 'Settings', icon: Settings, permission: null }
 ];
 
@@ -110,15 +101,12 @@ function Shell() {
     return () => clearInterval(t);
   }, [app.settings.autoSaveEnabled, app.settings.autoSaveMinutes]);
   const views: Record<PageId, React.ReactNode> = {
-    dashboard: <DashboardView />,
     courses: <CoursesView />,
     content: <ContentEditorView />,
     questions: <QuestionBankView />,
     assessments: <AssessmentsView />,
     packages: <PackagesView />,
     media: <MediaView />,
-    licensing: <LicensingView />,
-    reports: <ReportsView />,
     settings: <SettingsView />
   };
   return (
@@ -168,7 +156,7 @@ function AuthScreen(props: { setup: boolean; onDone: (u: User) => Promise<void> 
         </div>
         <h2 style={{ fontSize: 20, marginBottom: 4 }}>{props.setup ? 'Create the administrator account' : 'Sign in'}</h2>
         <div className="muted small mb">
-          {props.setup ? 'This is the first start. The administrator manages users, licenses and settings.' : 'Use your editor account.'}
+          {props.setup ? 'This is the first start. The administrator manages users and settings.' : 'Use your editor account.'}
         </div>
         <div className="col" style={{ gap: 12 }}>
           <div className="field">
@@ -208,7 +196,7 @@ export default function App() {
     needsSetup: false,
     user: null,
     settings: null,
-    page: 'dashboard',
+    page: 'courses',
     params: {},
     error: ''
   });
@@ -216,7 +204,7 @@ export default function App() {
   const enter = useCallback(async (user: User) => {
     const [settings, prefs] = await Promise.all([api.settings.get(), api.settings.prefs()]);
     const last = settings.restoreLastSession && prefs.lastSession ? prefs.lastSession : null;
-    const page = last && NAV.some((n) => n.id === last.page) ? (last.page as PageId) : 'dashboard';
+    const page = last && NAV.some((n) => n.id === last.page) ? (last.page as PageId) : 'courses';
     setState({ loading: false, needsSetup: false, user, settings, page, params: last ? { courseId: last.courseId, sectionId: last.sectionId } : {}, error: '' });
   }, []);
 

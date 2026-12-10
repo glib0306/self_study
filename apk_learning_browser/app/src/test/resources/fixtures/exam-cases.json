@@ -27,8 +27,8 @@
  ],
  "questions": [
   {
-   "id": "0cf3767f-ef9f-4e3c-a5b4-403f6a09a088",
-   "sectionId": "4a812c67-58d3-4093-8654-adde7ccd5618",
+   "id": "441efb6e-b812-481a-b783-240d294c5b98",
+   "sectionId": "74caddcc-f103-4c9e-873f-9103bb0e0ba5",
    "type": "single_choice",
    "title": "What is the type of \"hello\"?",
    "description": "",
@@ -51,43 +51,43 @@
    "difficulty": "medium",
    "scoringMode": "all_or_nothing",
    "relatedSectionIds": [
-    "4a812c67-58d3-4093-8654-adde7ccd5618"
+    "74caddcc-f103-4c9e-873f-9103bb0e0ba5"
    ],
    "tags": [],
    "spec": {
     "type": "single_choice",
     "options": [
      {
-      "id": "ee7a247b-1e36-4227-bd41-13b236f9306b",
+      "id": "20fb8b4a-5af3-4c04-996d-5adbcc983d7f",
       "text": "int",
       "imageAssetId": null
      },
      {
-      "id": "23240ee1-42f0-4596-ab20-f006e4498ce4",
+      "id": "66c972ec-f567-45e2-9f62-7bf32eaf9629",
       "text": "str",
       "imageAssetId": null
      },
      {
-      "id": "2b950ed5-f103-4911-99e4-4193ebabba74",
+      "id": "73e6af69-fcce-4ecb-8450-d9fdfcd2cede",
       "text": "list",
       "imageAssetId": null
      },
      {
-      "id": "2200896e-ed7f-4a5a-80a7-e8711e468a95",
+      "id": "a386262f-f8f7-485d-bc14-54b814c741a2",
       "text": "float",
       "imageAssetId": null
      }
     ],
-    "correctOptionId": "23240ee1-42f0-4596-ab20-f006e4498ce4",
+    "correctOptionId": "66c972ec-f567-45e2-9f62-7bf32eaf9629",
     "shuffle": false
    },
    "position": 0,
-   "createdAt": "2026-12-09T08:43:40.022Z",
-   "updatedAt": "2026-12-09T08:43:40.022Z"
+   "createdAt": "2026-12-10T10:45:44.635Z",
+   "updatedAt": "2026-12-10T10:45:44.635Z"
   },
   {
-   "id": "4fdc2540-0af8-41df-9ed4-a06b5cac62b3",
-   "sectionId": "4a812c67-58d3-4093-8654-adde7ccd5618",
+   "id": "517e86c8-040d-4177-bba2-7aef914d663a",
+   "sectionId": "74caddcc-f103-4c9e-873f-9103bb0e0ba5",
    "type": "multiple_choice",
    "title": "Which types are mutable?",
    "description": "",
@@ -110,46 +110,46 @@
    "difficulty": "medium",
    "scoringMode": "all_or_nothing",
    "relatedSectionIds": [
-    "4a812c67-58d3-4093-8654-adde7ccd5618"
+    "74caddcc-f103-4c9e-873f-9103bb0e0ba5"
    ],
    "tags": [],
    "spec": {
     "type": "multiple_choice",
     "options": [
      {
-      "id": "4ff187f5-81eb-47f4-b25b-ea237a0e9a1b",
+      "id": "38e79dfa-592e-4778-b896-1b8fb012cbb5",
       "text": "list",
       "imageAssetId": null
      },
      {
-      "id": "a1853679-f3c0-4b64-b4b9-adc761f8ae29",
+      "id": "44db9a34-9626-4bf6-b9e8-39436584ada1",
       "text": "tuple",
       "imageAssetId": null
      },
      {
-      "id": "9c1c20ba-81c0-4f4c-98e9-51cfac929d90",
+      "id": "cb36f2cf-4ea4-4637-a4cd-691457056dec",
       "text": "dict",
       "imageAssetId": null
      },
      {
-      "id": "4a2c1539-6002-47c3-b1e5-a228879a613f",
+      "id": "bf39eac2-6206-4853-97aa-721781be939d",
       "text": "int",
       "imageAssetId": null
      }
     ],
     "correctOptionIds": [
-     "4ff187f5-81eb-47f4-b25b-ea237a0e9a1b",
-     "9c1c20ba-81c0-4f4c-98e9-51cfac929d90"
+     "38e79dfa-592e-4778-b896-1b8fb012cbb5",
+     "cb36f2cf-4ea4-4637-a4cd-691457056dec"
     ],
     "shuffle": false
    },
    "position": 1,
-   "createdAt": "2026-12-09T08:43:40.022Z",
-   "updatedAt": "2026-12-09T08:43:40.022Z"
+   "createdAt": "2026-12-10T10:45:44.635Z",
+   "updatedAt": "2026-12-10T10:45:44.635Z"
   },
   {
-   "id": "c79af6e8-e720-4b45-ac10-ea4c509204ba",
-   "sectionId": "7807613f-8c0e-4e2e-bdd7-fbf03c94ff61",
+   "id": "e6ebe581-daf5-4a53-8107-0ce0007e08ce",
+   "sectionId": "e1bb5d15-284a-4f66-a358-ffff17c1c163",
    "type": "fill_blank",
    "title": "Complete the sentence",
    "description": "",
@@ -172,7 +172,7 @@
    "difficulty": "medium",
    "scoringMode": "all_or_nothing",
    "relatedSectionIds": [
-    "7807613f-8c0e-4e2e-bdd7-fbf03c94ff61"
+    "e1bb5d15-284a-4f66-a358-ffff17c1c163"
    ],
    "tags": [],
    "spec": {
@@ -189,12 +189,12 @@
     ]
    },
    "position": 2,
-   "createdAt": "2026-12-09T08:43:40.022Z",
-   "updatedAt": "2026-12-09T08:43:40.022Z"
+   "createdAt": "2026-12-10T10:45:44.635Z",
+   "updatedAt": "2026-12-10T10:45:44.635Z"
   },
   {
-   "id": "ac35456a-d697-4642-a158-ef21c39d0bc1",
-   "sectionId": "40f6a0dd-0694-482b-87f2-5ed3a93df3f4",
+   "id": "351a3493-501c-47dd-8072-d7742b5ff7bb",
+   "sectionId": "e8787f73-9519-4581-871d-63562ff0bfa0",
    "type": "matching",
    "title": "Match each keyword",
    "description": "",
@@ -217,24 +217,24 @@
    "difficulty": "medium",
    "scoringMode": "all_or_nothing",
    "relatedSectionIds": [
-    "40f6a0dd-0694-482b-87f2-5ed3a93df3f4"
+    "e8787f73-9519-4581-871d-63562ff0bfa0"
    ],
    "tags": [],
    "spec": {
     "type": "matching",
     "pairs": [
      {
-      "id": "d119c9bb-e1bc-4dd2-b0f9-96ca7f0316db",
+      "id": "dbe5619f-72b6-4e70-b71b-93ec45d5259e",
       "left": "for",
       "right": "iterate over items"
      },
      {
-      "id": "a241bfc2-c80e-4b40-8e3b-b2bff1b0c798",
+      "id": "71018a01-6f72-4470-9eb5-65acf6c4b782",
       "left": "while",
       "right": "repeat while true"
      },
      {
-      "id": "9b220653-deaa-46a8-9506-3808710b3336",
+      "id": "b4cd2e17-f091-4b95-92df-d4dcf73f8b20",
       "left": "break",
       "right": "leave the loop"
      }
@@ -244,12 +244,12 @@
     ]
    },
    "position": 3,
-   "createdAt": "2026-12-09T08:43:40.022Z",
-   "updatedAt": "2026-12-09T08:43:40.022Z"
+   "createdAt": "2026-12-10T10:45:44.635Z",
+   "updatedAt": "2026-12-10T10:45:44.635Z"
   },
   {
-   "id": "26e57629-8521-4001-a55b-91b2b8dc8a4d",
-   "sectionId": "40f6a0dd-0694-482b-87f2-5ed3a93df3f4",
+   "id": "05724420-58a0-42cf-9b5c-3f9cc2e0af9a",
+   "sectionId": "e8787f73-9519-4581-871d-63562ff0bfa0",
    "type": "figure_selection",
    "title": "Select the start of the program",
    "description": "",
@@ -272,12 +272,12 @@
    "difficulty": "medium",
    "scoringMode": "all_or_nothing",
    "relatedSectionIds": [
-    "40f6a0dd-0694-482b-87f2-5ed3a93df3f4"
+    "e8787f73-9519-4581-871d-63562ff0bfa0"
    ],
    "tags": [],
    "spec": {
     "type": "figure_selection",
-    "imageAssetId": "8724a7ab-1ac2-487d-81cc-e39d46b9081d",
+    "imageAssetId": "62565155-70cd-475f-b7cc-1a8312980de7",
     "regions": [
      {
       "id": "r1",
@@ -300,12 +300,12 @@
     ]
    },
    "position": 4,
-   "createdAt": "2026-12-09T08:43:40.022Z",
-   "updatedAt": "2026-12-09T08:43:40.022Z"
+   "createdAt": "2026-12-10T10:45:44.635Z",
+   "updatedAt": "2026-12-10T10:45:44.635Z"
   },
   {
-   "id": "6e260518-7552-43d4-b6e7-f554f765c04d",
-   "sectionId": "61253617-5d13-4e22-9b99-cef3e334e036",
+   "id": "85386de4-aff7-4989-b8e4-649fcec135cd",
+   "sectionId": "88103ed3-4b1b-4d8f-bb77-8acc11454816",
    "type": "jigsaw",
    "title": "Complete the picture",
    "description": "",
@@ -328,23 +328,23 @@
    "difficulty": "medium",
    "scoringMode": "all_or_nothing",
    "relatedSectionIds": [
-    "61253617-5d13-4e22-9b99-cef3e334e036"
+    "88103ed3-4b1b-4d8f-bb77-8acc11454816"
    ],
    "tags": [],
    "spec": {
     "type": "jigsaw",
-    "imageAssetId": "8724a7ab-1ac2-487d-81cc-e39d46b9081d",
+    "imageAssetId": "62565155-70cd-475f-b7cc-1a8312980de7",
     "rows": 2,
     "cols": 2,
     "timeLimitSeconds": 0
    },
    "position": 5,
-   "createdAt": "2026-12-09T08:43:40.022Z",
-   "updatedAt": "2026-12-09T08:43:40.022Z"
+   "createdAt": "2026-12-10T10:45:44.635Z",
+   "updatedAt": "2026-12-10T10:45:44.635Z"
   }
  ],
  "assessment": {
-  "id": "63a51ca4-df26-4716-a69a-0fdd524e2794",
+  "id": "790dd31e-fa5d-4dcc-a5b7-b749e0091549",
   "courseId": "course-python-0001",
   "title": "Python Basics Quiz",
   "type": "quiz",
@@ -355,60 +355,60 @@
   "scoringMethod": "weight",
   "categoryWeights": [],
   "questionIds": [
-   "0cf3767f-ef9f-4e3c-a5b4-403f6a09a088",
-   "4fdc2540-0af8-41df-9ed4-a06b5cac62b3",
-   "c79af6e8-e720-4b45-ac10-ea4c509204ba",
-   "ac35456a-d697-4642-a158-ef21c39d0bc1",
-   "26e57629-8521-4001-a55b-91b2b8dc8a4d",
-   "6e260518-7552-43d4-b6e7-f554f765c04d"
+   "441efb6e-b812-481a-b783-240d294c5b98",
+   "517e86c8-040d-4177-bba2-7aef914d663a",
+   "e6ebe581-daf5-4a53-8107-0ce0007e08ce",
+   "351a3493-501c-47dd-8072-d7742b5ff7bb",
+   "05724420-58a0-42cf-9b5c-3f9cc2e0af9a",
+   "85386de4-aff7-4989-b8e4-649fcec135cd"
   ],
   "shuffleQuestions": false,
-  "createdAt": "2026-12-09T08:43:40.022Z",
-  "updatedAt": "2026-12-09T08:43:40.022Z"
+  "createdAt": "2026-12-10T10:45:44.635Z",
+  "updatedAt": "2026-12-10T10:45:44.635Z"
  },
  "sectionTitles": {
-  "4a812c67-58d3-4093-8654-adde7ccd5618": "Variables and Types",
-  "ef1c9254-8e71-4e10-898f-9d10d171f18b": "Input and Output",
-  "7807613f-8c0e-4e2e-bdd7-fbf03c94ff61": "Conditions",
-  "40f6a0dd-0694-482b-87f2-5ed3a93df3f4": "Loops",
-  "61253617-5d13-4e22-9b99-cef3e334e036": "Defining Functions",
-  "e015b767-8578-4702-8617-cae2ca0c0f34": "Using Modules"
+  "74caddcc-f103-4c9e-873f-9103bb0e0ba5": "Variables and Types",
+  "5f60a62c-82f0-4c83-8fef-907aa30c8bcb": "Input and Output",
+  "e1bb5d15-284a-4f66-a358-ffff17c1c163": "Conditions",
+  "e8787f73-9519-4581-871d-63562ff0bfa0": "Loops",
+  "88103ed3-4b1b-4d8f-bb77-8acc11454816": "Defining Functions",
+  "37ce943d-608c-4075-982c-ac21a8b1330f": "Using Modules"
  },
  "cases": [
   {
    "responses": {
-    "0cf3767f-ef9f-4e3c-a5b4-403f6a09a088": {
+    "441efb6e-b812-481a-b783-240d294c5b98": {
      "type": "single_choice",
-     "optionId": "23240ee1-42f0-4596-ab20-f006e4498ce4"
+     "optionId": "66c972ec-f567-45e2-9f62-7bf32eaf9629"
     },
-    "4fdc2540-0af8-41df-9ed4-a06b5cac62b3": {
+    "517e86c8-040d-4177-bba2-7aef914d663a": {
      "type": "multiple_choice",
      "optionIds": [
-      "4ff187f5-81eb-47f4-b25b-ea237a0e9a1b",
-      "9c1c20ba-81c0-4f4c-98e9-51cfac929d90"
+      "38e79dfa-592e-4778-b896-1b8fb012cbb5",
+      "cb36f2cf-4ea4-4637-a4cd-691457056dec"
      ]
     },
-    "c79af6e8-e720-4b45-ac10-ea4c509204ba": {
+    "e6ebe581-daf5-4a53-8107-0ce0007e08ce": {
      "type": "fill_blank",
      "answers": {
       "1": "if"
      }
     },
-    "ac35456a-d697-4642-a158-ef21c39d0bc1": {
+    "351a3493-501c-47dd-8072-d7742b5ff7bb": {
      "type": "matching",
      "matches": {
-      "d119c9bb-e1bc-4dd2-b0f9-96ca7f0316db": "d119c9bb-e1bc-4dd2-b0f9-96ca7f0316db",
-      "a241bfc2-c80e-4b40-8e3b-b2bff1b0c798": "a241bfc2-c80e-4b40-8e3b-b2bff1b0c798",
-      "9b220653-deaa-46a8-9506-3808710b3336": "9b220653-deaa-46a8-9506-3808710b3336"
+      "dbe5619f-72b6-4e70-b71b-93ec45d5259e": "dbe5619f-72b6-4e70-b71b-93ec45d5259e",
+      "71018a01-6f72-4470-9eb5-65acf6c4b782": "71018a01-6f72-4470-9eb5-65acf6c4b782",
+      "b4cd2e17-f091-4b95-92df-d4dcf73f8b20": "b4cd2e17-f091-4b95-92df-d4dcf73f8b20"
      }
     },
-    "26e57629-8521-4001-a55b-91b2b8dc8a4d": {
+    "05724420-58a0-42cf-9b5c-3f9cc2e0af9a": {
      "type": "figure_selection",
      "regionIds": [
       "r1"
      ]
     },
-    "6e260518-7552-43d4-b6e7-f554f765c04d": {
+    "85386de4-aff7-4989-b8e4-649fcec135cd": {
      "type": "jigsaw",
      "placement": [
       0,
@@ -424,11 +424,11 @@
     "percent": 100,
     "questionResults": [
      {
-      "questionId": "0cf3767f-ef9f-4e3c-a5b4-403f6a09a088",
+      "questionId": "441efb6e-b812-481a-b783-240d294c5b98",
       "type": "single_choice",
       "categoryId": "cat-application",
       "sectionIds": [
-       "4a812c67-58d3-4093-8654-adde7ccd5618"
+       "74caddcc-f103-4c9e-873f-9103bb0e0ba5"
       ],
       "weight": 4,
       "fraction": 1,
@@ -437,11 +437,11 @@
       "answered": true
      },
      {
-      "questionId": "4fdc2540-0af8-41df-9ed4-a06b5cac62b3",
+      "questionId": "517e86c8-040d-4177-bba2-7aef914d663a",
       "type": "multiple_choice",
       "categoryId": "cat-creativity",
       "sectionIds": [
-       "4a812c67-58d3-4093-8654-adde7ccd5618"
+       "74caddcc-f103-4c9e-873f-9103bb0e0ba5"
       ],
       "weight": 4,
       "fraction": 1,
@@ -450,11 +450,11 @@
       "answered": true
      },
      {
-      "questionId": "c79af6e8-e720-4b45-ac10-ea4c509204ba",
+      "questionId": "e6ebe581-daf5-4a53-8107-0ce0007e08ce",
       "type": "fill_blank",
       "categoryId": "cat-theory",
       "sectionIds": [
-       "7807613f-8c0e-4e2e-bdd7-fbf03c94ff61"
+       "e1bb5d15-284a-4f66-a358-ffff17c1c163"
       ],
       "weight": 4,
       "fraction": 1,
@@ -463,11 +463,11 @@
       "answered": true
      },
      {
-      "questionId": "ac35456a-d697-4642-a158-ef21c39d0bc1",
+      "questionId": "351a3493-501c-47dd-8072-d7742b5ff7bb",
       "type": "matching",
       "categoryId": "cat-math",
       "sectionIds": [
-       "40f6a0dd-0694-482b-87f2-5ed3a93df3f4"
+       "e8787f73-9519-4581-871d-63562ff0bfa0"
       ],
       "weight": 4,
       "fraction": 1,
@@ -476,11 +476,11 @@
       "answered": true
      },
      {
-      "questionId": "26e57629-8521-4001-a55b-91b2b8dc8a4d",
+      "questionId": "05724420-58a0-42cf-9b5c-3f9cc2e0af9a",
       "type": "figure_selection",
       "categoryId": "cat-application",
       "sectionIds": [
-       "40f6a0dd-0694-482b-87f2-5ed3a93df3f4"
+       "e8787f73-9519-4581-871d-63562ff0bfa0"
       ],
       "weight": 4,
       "fraction": 1,
@@ -489,11 +489,11 @@
       "answered": true
      },
      {
-      "questionId": "6e260518-7552-43d4-b6e7-f554f765c04d",
+      "questionId": "85386de4-aff7-4989-b8e4-649fcec135cd",
       "type": "jigsaw",
       "categoryId": "cat-creativity",
       "sectionIds": [
-       "61253617-5d13-4e22-9b99-cef3e334e036"
+       "88103ed3-4b1b-4d8f-bb77-8acc11454816"
       ],
       "weight": 4,
       "fraction": 1,
@@ -542,7 +542,7 @@
     ],
     "bySection": [
      {
-      "id": "7807613f-8c0e-4e2e-bdd7-fbf03c94ff61",
+      "id": "e1bb5d15-284a-4f66-a358-ffff17c1c163",
       "name": "Conditions",
       "earned": 4,
       "max": 4,
@@ -551,7 +551,7 @@
       "questionCount": 1
      },
      {
-      "id": "61253617-5d13-4e22-9b99-cef3e334e036",
+      "id": "88103ed3-4b1b-4d8f-bb77-8acc11454816",
       "name": "Defining Functions",
       "earned": 4,
       "max": 4,
@@ -560,7 +560,7 @@
       "questionCount": 1
      },
      {
-      "id": "40f6a0dd-0694-482b-87f2-5ed3a93df3f4",
+      "id": "e8787f73-9519-4581-871d-63562ff0bfa0",
       "name": "Loops",
       "earned": 8,
       "max": 8,
@@ -569,7 +569,7 @@
       "questionCount": 2
      },
      {
-      "id": "4a812c67-58d3-4093-8654-adde7ccd5618",
+      "id": "74caddcc-f103-4c9e-873f-9103bb0e0ba5",
       "name": "Variables and Types",
       "earned": 8,
       "max": 8,
@@ -595,33 +595,33 @@
   },
   {
    "responses": {
-    "0cf3767f-ef9f-4e3c-a5b4-403f6a09a088": {
+    "441efb6e-b812-481a-b783-240d294c5b98": {
      "type": "single_choice",
-     "optionId": "ee7a247b-1e36-4227-bd41-13b236f9306b"
+     "optionId": "20fb8b4a-5af3-4c04-996d-5adbcc983d7f"
     },
-    "4fdc2540-0af8-41df-9ed4-a06b5cac62b3": {
+    "517e86c8-040d-4177-bba2-7aef914d663a": {
      "type": "multiple_choice",
      "optionIds": [
-      "a1853679-f3c0-4b64-b4b9-adc761f8ae29"
+      "44db9a34-9626-4bf6-b9e8-39436584ada1"
      ]
     },
-    "c79af6e8-e720-4b45-ac10-ea4c509204ba": {
+    "e6ebe581-daf5-4a53-8107-0ce0007e08ce": {
      "type": "fill_blank",
      "answers": {
       "1": "when"
      }
     },
-    "ac35456a-d697-4642-a158-ef21c39d0bc1": {
+    "351a3493-501c-47dd-8072-d7742b5ff7bb": {
      "type": "matching",
      "matches": {}
     },
-    "26e57629-8521-4001-a55b-91b2b8dc8a4d": {
+    "05724420-58a0-42cf-9b5c-3f9cc2e0af9a": {
      "type": "figure_selection",
      "regionIds": [
       "r2"
      ]
     },
-    "6e260518-7552-43d4-b6e7-f554f765c04d": {
+    "85386de4-aff7-4989-b8e4-649fcec135cd": {
      "type": "jigsaw",
      "placement": [
       1,
@@ -637,11 +637,11 @@
     "percent": 0,
     "questionResults": [
      {
-      "questionId": "0cf3767f-ef9f-4e3c-a5b4-403f6a09a088",
+      "questionId": "441efb6e-b812-481a-b783-240d294c5b98",
       "type": "single_choice",
       "categoryId": "cat-application",
       "sectionIds": [
-       "4a812c67-58d3-4093-8654-adde7ccd5618"
+       "74caddcc-f103-4c9e-873f-9103bb0e0ba5"
       ],
       "weight": 4,
       "fraction": 0,
@@ -650,11 +650,11 @@
       "answered": true
      },
      {
-      "questionId": "4fdc2540-0af8-41df-9ed4-a06b5cac62b3",
+      "questionId": "517e86c8-040d-4177-bba2-7aef914d663a",
       "type": "multiple_choice",
       "categoryId": "cat-creativity",
       "sectionIds": [
-       "4a812c67-58d3-4093-8654-adde7ccd5618"
+       "74caddcc-f103-4c9e-873f-9103bb0e0ba5"
       ],
       "weight": 4,
       "fraction": 0,
@@ -663,11 +663,11 @@
       "answered": true
      },
      {
-      "questionId": "c79af6e8-e720-4b45-ac10-ea4c509204ba",
+      "questionId": "e6ebe581-daf5-4a53-8107-0ce0007e08ce",
       "type": "fill_blank",
       "categoryId": "cat-theory",
       "sectionIds": [
-       "7807613f-8c0e-4e2e-bdd7-fbf03c94ff61"
+       "e1bb5d15-284a-4f66-a358-ffff17c1c163"
       ],
       "weight": 4,
       "fraction": 0,
@@ -676,11 +676,11 @@
       "answered": true
      },
      {
-      "questionId": "ac35456a-d697-4642-a158-ef21c39d0bc1",
+      "questionId": "351a3493-501c-47dd-8072-d7742b5ff7bb",
       "type": "matching",
       "categoryId": "cat-math",
       "sectionIds": [
-       "40f6a0dd-0694-482b-87f2-5ed3a93df3f4"
+       "e8787f73-9519-4581-871d-63562ff0bfa0"
       ],
       "weight": 4,
       "fraction": 0,
@@ -689,11 +689,11 @@
       "answered": false
      },
      {
-      "questionId": "26e57629-8521-4001-a55b-91b2b8dc8a4d",
+      "questionId": "05724420-58a0-42cf-9b5c-3f9cc2e0af9a",
       "type": "figure_selection",
       "categoryId": "cat-application",
       "sectionIds": [
-       "40f6a0dd-0694-482b-87f2-5ed3a93df3f4"
+       "e8787f73-9519-4581-871d-63562ff0bfa0"
       ],
       "weight": 4,
       "fraction": 0,
@@ -702,11 +702,11 @@
       "answered": true
      },
      {
-      "questionId": "6e260518-7552-43d4-b6e7-f554f765c04d",
+      "questionId": "85386de4-aff7-4989-b8e4-649fcec135cd",
       "type": "jigsaw",
       "categoryId": "cat-creativity",
       "sectionIds": [
-       "61253617-5d13-4e22-9b99-cef3e334e036"
+       "88103ed3-4b1b-4d8f-bb77-8acc11454816"
       ],
       "weight": 4,
       "fraction": 0,
@@ -755,7 +755,7 @@
     ],
     "bySection": [
      {
-      "id": "7807613f-8c0e-4e2e-bdd7-fbf03c94ff61",
+      "id": "e1bb5d15-284a-4f66-a358-ffff17c1c163",
       "name": "Conditions",
       "earned": 0,
       "max": 4,
@@ -764,7 +764,7 @@
       "questionCount": 1
      },
      {
-      "id": "61253617-5d13-4e22-9b99-cef3e334e036",
+      "id": "88103ed3-4b1b-4d8f-bb77-8acc11454816",
       "name": "Defining Functions",
       "earned": 0,
       "max": 4,
@@ -773,7 +773,7 @@
       "questionCount": 1
      },
      {
-      "id": "40f6a0dd-0694-482b-87f2-5ed3a93df3f4",
+      "id": "e8787f73-9519-4581-871d-63562ff0bfa0",
       "name": "Loops",
       "earned": 0,
       "max": 8,
@@ -782,7 +782,7 @@
       "questionCount": 2
      },
      {
-      "id": "4a812c67-58d3-4093-8654-adde7ccd5618",
+      "id": "74caddcc-f103-4c9e-873f-9103bb0e0ba5",
       "name": "Variables and Types",
       "earned": 0,
       "max": 8,
@@ -813,37 +813,37 @@
   },
   {
    "responses": {
-    "0cf3767f-ef9f-4e3c-a5b4-403f6a09a088": {
+    "441efb6e-b812-481a-b783-240d294c5b98": {
      "type": "single_choice",
-     "optionId": "ee7a247b-1e36-4227-bd41-13b236f9306b"
+     "optionId": "20fb8b4a-5af3-4c04-996d-5adbcc983d7f"
     },
-    "4fdc2540-0af8-41df-9ed4-a06b5cac62b3": {
+    "517e86c8-040d-4177-bba2-7aef914d663a": {
      "type": "multiple_choice",
      "optionIds": [
-      "a1853679-f3c0-4b64-b4b9-adc761f8ae29"
+      "44db9a34-9626-4bf6-b9e8-39436584ada1"
      ]
     },
-    "c79af6e8-e720-4b45-ac10-ea4c509204ba": {
+    "e6ebe581-daf5-4a53-8107-0ce0007e08ce": {
      "type": "fill_blank",
      "answers": {
       "1": "when"
      }
     },
-    "ac35456a-d697-4642-a158-ef21c39d0bc1": {
+    "351a3493-501c-47dd-8072-d7742b5ff7bb": {
      "type": "matching",
      "matches": {
-      "d119c9bb-e1bc-4dd2-b0f9-96ca7f0316db": "d119c9bb-e1bc-4dd2-b0f9-96ca7f0316db",
-      "a241bfc2-c80e-4b40-8e3b-b2bff1b0c798": "a241bfc2-c80e-4b40-8e3b-b2bff1b0c798",
-      "9b220653-deaa-46a8-9506-3808710b3336": "9b220653-deaa-46a8-9506-3808710b3336"
+      "dbe5619f-72b6-4e70-b71b-93ec45d5259e": "dbe5619f-72b6-4e70-b71b-93ec45d5259e",
+      "71018a01-6f72-4470-9eb5-65acf6c4b782": "71018a01-6f72-4470-9eb5-65acf6c4b782",
+      "b4cd2e17-f091-4b95-92df-d4dcf73f8b20": "b4cd2e17-f091-4b95-92df-d4dcf73f8b20"
      }
     },
-    "26e57629-8521-4001-a55b-91b2b8dc8a4d": {
+    "05724420-58a0-42cf-9b5c-3f9cc2e0af9a": {
      "type": "figure_selection",
      "regionIds": [
       "r1"
      ]
     },
-    "6e260518-7552-43d4-b6e7-f554f765c04d": {
+    "85386de4-aff7-4989-b8e4-649fcec135cd": {
      "type": "jigsaw",
      "placement": [
       0,
@@ -859,11 +859,11 @@
     "percent": 50,
     "questionResults": [
      {
-      "questionId": "0cf3767f-ef9f-4e3c-a5b4-403f6a09a088",
+      "questionId": "441efb6e-b812-481a-b783-240d294c5b98",
       "type": "single_choice",
       "categoryId": "cat-application",
       "sectionIds": [
-       "4a812c67-58d3-4093-8654-adde7ccd5618"
+       "74caddcc-f103-4c9e-873f-9103bb0e0ba5"
       ],
       "weight": 4,
       "fraction": 0,
@@ -872,11 +872,11 @@
       "answered": true
      },
      {
-      "questionId": "4fdc2540-0af8-41df-9ed4-a06b5cac62b3",
+      "questionId": "517e86c8-040d-4177-bba2-7aef914d663a",
       "type": "multiple_choice",
       "categoryId": "cat-creativity",
       "sectionIds": [
-       "4a812c67-58d3-4093-8654-adde7ccd5618"
+       "74caddcc-f103-4c9e-873f-9103bb0e0ba5"
       ],
       "weight": 4,
       "fraction": 0,
@@ -885,11 +885,11 @@
       "answered": true
      },
      {
-      "questionId": "c79af6e8-e720-4b45-ac10-ea4c509204ba",
+      "questionId": "e6ebe581-daf5-4a53-8107-0ce0007e08ce",
       "type": "fill_blank",
       "categoryId": "cat-theory",
       "sectionIds": [
-       "7807613f-8c0e-4e2e-bdd7-fbf03c94ff61"
+       "e1bb5d15-284a-4f66-a358-ffff17c1c163"
       ],
       "weight": 4,
       "fraction": 0,
@@ -898,11 +898,11 @@
       "answered": true
      },
      {
-      "questionId": "ac35456a-d697-4642-a158-ef21c39d0bc1",
+      "questionId": "351a3493-501c-47dd-8072-d7742b5ff7bb",
       "type": "matching",
       "categoryId": "cat-math",
       "sectionIds": [
-       "40f6a0dd-0694-482b-87f2-5ed3a93df3f4"
+       "e8787f73-9519-4581-871d-63562ff0bfa0"
       ],
       "weight": 4,
       "fraction": 1,
@@ -911,11 +911,11 @@
       "answered": true
      },
      {
-      "questionId": "26e57629-8521-4001-a55b-91b2b8dc8a4d",
+      "questionId": "05724420-58a0-42cf-9b5c-3f9cc2e0af9a",
       "type": "figure_selection",
       "categoryId": "cat-application",
       "sectionIds": [
-       "40f6a0dd-0694-482b-87f2-5ed3a93df3f4"
+       "e8787f73-9519-4581-871d-63562ff0bfa0"
       ],
       "weight": 4,
       "fraction": 1,
@@ -924,11 +924,11 @@
       "answered": true
      },
      {
-      "questionId": "6e260518-7552-43d4-b6e7-f554f765c04d",
+      "questionId": "85386de4-aff7-4989-b8e4-649fcec135cd",
       "type": "jigsaw",
       "categoryId": "cat-creativity",
       "sectionIds": [
-       "61253617-5d13-4e22-9b99-cef3e334e036"
+       "88103ed3-4b1b-4d8f-bb77-8acc11454816"
       ],
       "weight": 4,
       "fraction": 1,
@@ -977,7 +977,7 @@
     ],
     "bySection": [
      {
-      "id": "61253617-5d13-4e22-9b99-cef3e334e036",
+      "id": "88103ed3-4b1b-4d8f-bb77-8acc11454816",
       "name": "Defining Functions",
       "earned": 4,
       "max": 4,
@@ -986,7 +986,7 @@
       "questionCount": 1
      },
      {
-      "id": "40f6a0dd-0694-482b-87f2-5ed3a93df3f4",
+      "id": "e8787f73-9519-4581-871d-63562ff0bfa0",
       "name": "Loops",
       "earned": 8,
       "max": 8,
@@ -995,7 +995,7 @@
       "questionCount": 2
      },
      {
-      "id": "7807613f-8c0e-4e2e-bdd7-fbf03c94ff61",
+      "id": "e1bb5d15-284a-4f66-a358-ffff17c1c163",
       "name": "Conditions",
       "earned": 0,
       "max": 4,
@@ -1004,7 +1004,7 @@
       "questionCount": 1
      },
      {
-      "id": "4a812c67-58d3-4093-8654-adde7ccd5618",
+      "id": "74caddcc-f103-4c9e-873f-9103bb0e0ba5",
       "name": "Variables and Types",
       "earned": 0,
       "max": 8,
@@ -1038,11 +1038,11 @@
     "percent": 0,
     "questionResults": [
      {
-      "questionId": "0cf3767f-ef9f-4e3c-a5b4-403f6a09a088",
+      "questionId": "441efb6e-b812-481a-b783-240d294c5b98",
       "type": "single_choice",
       "categoryId": "cat-application",
       "sectionIds": [
-       "4a812c67-58d3-4093-8654-adde7ccd5618"
+       "74caddcc-f103-4c9e-873f-9103bb0e0ba5"
       ],
       "weight": 4,
       "fraction": 0,
@@ -1051,11 +1051,11 @@
       "answered": false
      },
      {
-      "questionId": "4fdc2540-0af8-41df-9ed4-a06b5cac62b3",
+      "questionId": "517e86c8-040d-4177-bba2-7aef914d663a",
       "type": "multiple_choice",
       "categoryId": "cat-creativity",
       "sectionIds": [
-       "4a812c67-58d3-4093-8654-adde7ccd5618"
+       "74caddcc-f103-4c9e-873f-9103bb0e0ba5"
       ],
       "weight": 4,
       "fraction": 0,
@@ -1064,11 +1064,11 @@
       "answered": false
      },
      {
-      "questionId": "c79af6e8-e720-4b45-ac10-ea4c509204ba",
+      "questionId": "e6ebe581-daf5-4a53-8107-0ce0007e08ce",
       "type": "fill_blank",
       "categoryId": "cat-theory",
       "sectionIds": [
-       "7807613f-8c0e-4e2e-bdd7-fbf03c94ff61"
+       "e1bb5d15-284a-4f66-a358-ffff17c1c163"
       ],
       "weight": 4,
       "fraction": 0,
@@ -1077,11 +1077,11 @@
       "answered": false
      },
      {
-      "questionId": "ac35456a-d697-4642-a158-ef21c39d0bc1",
+      "questionId": "351a3493-501c-47dd-8072-d7742b5ff7bb",
       "type": "matching",
       "categoryId": "cat-math",
       "sectionIds": [
-       "40f6a0dd-0694-482b-87f2-5ed3a93df3f4"
+       "e8787f73-9519-4581-871d-63562ff0bfa0"
       ],
       "weight": 4,
       "fraction": 0,
@@ -1090,11 +1090,11 @@
       "answered": false
      },
      {
-      "questionId": "26e57629-8521-4001-a55b-91b2b8dc8a4d",
+      "questionId": "05724420-58a0-42cf-9b5c-3f9cc2e0af9a",
       "type": "figure_selection",
       "categoryId": "cat-application",
       "sectionIds": [
-       "40f6a0dd-0694-482b-87f2-5ed3a93df3f4"
+       "e8787f73-9519-4581-871d-63562ff0bfa0"
       ],
       "weight": 4,
       "fraction": 0,
@@ -1103,11 +1103,11 @@
       "answered": false
      },
      {
-      "questionId": "6e260518-7552-43d4-b6e7-f554f765c04d",
+      "questionId": "85386de4-aff7-4989-b8e4-649fcec135cd",
       "type": "jigsaw",
       "categoryId": "cat-creativity",
       "sectionIds": [
-       "61253617-5d13-4e22-9b99-cef3e334e036"
+       "88103ed3-4b1b-4d8f-bb77-8acc11454816"
       ],
       "weight": 4,
       "fraction": 0,
@@ -1156,7 +1156,7 @@
     ],
     "bySection": [
      {
-      "id": "7807613f-8c0e-4e2e-bdd7-fbf03c94ff61",
+      "id": "e1bb5d15-284a-4f66-a358-ffff17c1c163",
       "name": "Conditions",
       "earned": 0,
       "max": 4,
@@ -1165,7 +1165,7 @@
       "questionCount": 1
      },
      {
-      "id": "61253617-5d13-4e22-9b99-cef3e334e036",
+      "id": "88103ed3-4b1b-4d8f-bb77-8acc11454816",
       "name": "Defining Functions",
       "earned": 0,
       "max": 4,
@@ -1174,7 +1174,7 @@
       "questionCount": 1
      },
      {
-      "id": "40f6a0dd-0694-482b-87f2-5ed3a93df3f4",
+      "id": "e8787f73-9519-4581-871d-63562ff0bfa0",
       "name": "Loops",
       "earned": 0,
       "max": 8,
@@ -1183,7 +1183,7 @@
       "questionCount": 2
      },
      {
-      "id": "4a812c67-58d3-4093-8654-adde7ccd5618",
+      "id": "74caddcc-f103-4c9e-873f-9103bb0e0ba5",
       "name": "Variables and Types",
       "earned": 0,
       "max": 8,
@@ -1214,7 +1214,7 @@
   },
   {
    "assessment": {
-    "id": "63a51ca4-df26-4716-a69a-0fdd524e2794",
+    "id": "790dd31e-fa5d-4dcc-a5b7-b749e0091549",
     "courseId": "course-python-0001",
     "title": "Python Basics Quiz",
     "type": "quiz",
@@ -1236,49 +1236,49 @@
      }
     ],
     "questionIds": [
-     "0cf3767f-ef9f-4e3c-a5b4-403f6a09a088",
-     "4fdc2540-0af8-41df-9ed4-a06b5cac62b3",
-     "c79af6e8-e720-4b45-ac10-ea4c509204ba",
-     "ac35456a-d697-4642-a158-ef21c39d0bc1",
-     "26e57629-8521-4001-a55b-91b2b8dc8a4d",
-     "6e260518-7552-43d4-b6e7-f554f765c04d"
+     "441efb6e-b812-481a-b783-240d294c5b98",
+     "517e86c8-040d-4177-bba2-7aef914d663a",
+     "e6ebe581-daf5-4a53-8107-0ce0007e08ce",
+     "351a3493-501c-47dd-8072-d7742b5ff7bb",
+     "05724420-58a0-42cf-9b5c-3f9cc2e0af9a",
+     "85386de4-aff7-4989-b8e4-649fcec135cd"
     ],
     "shuffleQuestions": false,
-    "createdAt": "2026-12-09T08:43:40.022Z",
-    "updatedAt": "2026-12-09T08:43:40.022Z"
+    "createdAt": "2026-12-10T10:45:44.635Z",
+    "updatedAt": "2026-12-10T10:45:44.635Z"
    },
    "responses": {
-    "0cf3767f-ef9f-4e3c-a5b4-403f6a09a088": {
+    "441efb6e-b812-481a-b783-240d294c5b98": {
      "type": "single_choice",
-     "optionId": "ee7a247b-1e36-4227-bd41-13b236f9306b"
+     "optionId": "20fb8b4a-5af3-4c04-996d-5adbcc983d7f"
     },
-    "4fdc2540-0af8-41df-9ed4-a06b5cac62b3": {
+    "517e86c8-040d-4177-bba2-7aef914d663a": {
      "type": "multiple_choice",
      "optionIds": [
-      "a1853679-f3c0-4b64-b4b9-adc761f8ae29"
+      "44db9a34-9626-4bf6-b9e8-39436584ada1"
      ]
     },
-    "c79af6e8-e720-4b45-ac10-ea4c509204ba": {
+    "e6ebe581-daf5-4a53-8107-0ce0007e08ce": {
      "type": "fill_blank",
      "answers": {
       "1": "when"
      }
     },
-    "ac35456a-d697-4642-a158-ef21c39d0bc1": {
+    "351a3493-501c-47dd-8072-d7742b5ff7bb": {
      "type": "matching",
      "matches": {
-      "d119c9bb-e1bc-4dd2-b0f9-96ca7f0316db": "d119c9bb-e1bc-4dd2-b0f9-96ca7f0316db",
-      "a241bfc2-c80e-4b40-8e3b-b2bff1b0c798": "a241bfc2-c80e-4b40-8e3b-b2bff1b0c798",
-      "9b220653-deaa-46a8-9506-3808710b3336": "9b220653-deaa-46a8-9506-3808710b3336"
+      "dbe5619f-72b6-4e70-b71b-93ec45d5259e": "dbe5619f-72b6-4e70-b71b-93ec45d5259e",
+      "71018a01-6f72-4470-9eb5-65acf6c4b782": "71018a01-6f72-4470-9eb5-65acf6c4b782",
+      "b4cd2e17-f091-4b95-92df-d4dcf73f8b20": "b4cd2e17-f091-4b95-92df-d4dcf73f8b20"
      }
     },
-    "26e57629-8521-4001-a55b-91b2b8dc8a4d": {
+    "05724420-58a0-42cf-9b5c-3f9cc2e0af9a": {
      "type": "figure_selection",
      "regionIds": [
       "r1"
      ]
     },
-    "6e260518-7552-43d4-b6e7-f554f765c04d": {
+    "85386de4-aff7-4989-b8e4-649fcec135cd": {
      "type": "jigsaw",
      "placement": [
       0,
@@ -1294,11 +1294,11 @@
     "percent": 50,
     "questionResults": [
      {
-      "questionId": "0cf3767f-ef9f-4e3c-a5b4-403f6a09a088",
+      "questionId": "441efb6e-b812-481a-b783-240d294c5b98",
       "type": "single_choice",
       "categoryId": "cat-application",
       "sectionIds": [
-       "4a812c67-58d3-4093-8654-adde7ccd5618"
+       "74caddcc-f103-4c9e-873f-9103bb0e0ba5"
       ],
       "weight": 4,
       "fraction": 0,
@@ -1307,11 +1307,11 @@
       "answered": true
      },
      {
-      "questionId": "4fdc2540-0af8-41df-9ed4-a06b5cac62b3",
+      "questionId": "517e86c8-040d-4177-bba2-7aef914d663a",
       "type": "multiple_choice",
       "categoryId": "cat-creativity",
       "sectionIds": [
-       "4a812c67-58d3-4093-8654-adde7ccd5618"
+       "74caddcc-f103-4c9e-873f-9103bb0e0ba5"
       ],
       "weight": 4,
       "fraction": 0,
@@ -1320,11 +1320,11 @@
       "answered": true
      },
      {
-      "questionId": "c79af6e8-e720-4b45-ac10-ea4c509204ba",
+      "questionId": "e6ebe581-daf5-4a53-8107-0ce0007e08ce",
       "type": "fill_blank",
       "categoryId": "cat-theory",
       "sectionIds": [
-       "7807613f-8c0e-4e2e-bdd7-fbf03c94ff61"
+       "e1bb5d15-284a-4f66-a358-ffff17c1c163"
       ],
       "weight": 4,
       "fraction": 0,
@@ -1333,11 +1333,11 @@
       "answered": true
      },
      {
-      "questionId": "ac35456a-d697-4642-a158-ef21c39d0bc1",
+      "questionId": "351a3493-501c-47dd-8072-d7742b5ff7bb",
       "type": "matching",
       "categoryId": "cat-math",
       "sectionIds": [
-       "40f6a0dd-0694-482b-87f2-5ed3a93df3f4"
+       "e8787f73-9519-4581-871d-63562ff0bfa0"
       ],
       "weight": 4,
       "fraction": 1,
@@ -1346,11 +1346,11 @@
       "answered": true
      },
      {
-      "questionId": "26e57629-8521-4001-a55b-91b2b8dc8a4d",
+      "questionId": "05724420-58a0-42cf-9b5c-3f9cc2e0af9a",
       "type": "figure_selection",
       "categoryId": "cat-application",
       "sectionIds": [
-       "40f6a0dd-0694-482b-87f2-5ed3a93df3f4"
+       "e8787f73-9519-4581-871d-63562ff0bfa0"
       ],
       "weight": 4,
       "fraction": 1,
@@ -1359,11 +1359,11 @@
       "answered": true
      },
      {
-      "questionId": "6e260518-7552-43d4-b6e7-f554f765c04d",
+      "questionId": "85386de4-aff7-4989-b8e4-649fcec135cd",
       "type": "jigsaw",
       "categoryId": "cat-creativity",
       "sectionIds": [
-       "61253617-5d13-4e22-9b99-cef3e334e036"
+       "88103ed3-4b1b-4d8f-bb77-8acc11454816"
       ],
       "weight": 4,
       "fraction": 1,
@@ -1412,7 +1412,7 @@
     ],
     "bySection": [
      {
-      "id": "61253617-5d13-4e22-9b99-cef3e334e036",
+      "id": "88103ed3-4b1b-4d8f-bb77-8acc11454816",
       "name": "Defining Functions",
       "earned": 4,
       "max": 4,
@@ -1421,7 +1421,7 @@
       "questionCount": 1
      },
      {
-      "id": "40f6a0dd-0694-482b-87f2-5ed3a93df3f4",
+      "id": "e8787f73-9519-4581-871d-63562ff0bfa0",
       "name": "Loops",
       "earned": 8,
       "max": 8,
@@ -1430,7 +1430,7 @@
       "questionCount": 2
      },
      {
-      "id": "7807613f-8c0e-4e2e-bdd7-fbf03c94ff61",
+      "id": "e1bb5d15-284a-4f66-a358-ffff17c1c163",
       "name": "Conditions",
       "earned": 0,
       "max": 4,
@@ -1439,7 +1439,7 @@
       "questionCount": 1
      },
      {
-      "id": "4a812c67-58d3-4093-8654-adde7ccd5618",
+      "id": "74caddcc-f103-4c9e-873f-9103bb0e0ba5",
       "name": "Variables and Types",
       "earned": 0,
       "max": 8,

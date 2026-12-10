@@ -91,6 +91,16 @@ export interface PauHeader {
     /** Base64 SPKI DER public key (readers must check it against a trusted list). */
     publicKey: string;
   };
+  /**
+   * The content key wrapped (RSA-OAEP SHA-256) for the built-in key of the QR
+   * License Number Generator product, so the generator imports the .pau
+   * directly. Covered by the header signature. Missing in older packages.
+   */
+  escrow?: {
+    algorithm: typeof PAU_KEY_WRAP_ALGORITHM;
+    recipientFingerprint: string;
+    wrappedKey: string;
+  };
   entries: PauEntryInfo[];
 }
 

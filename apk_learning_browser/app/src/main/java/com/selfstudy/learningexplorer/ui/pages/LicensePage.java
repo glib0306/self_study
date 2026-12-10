@@ -109,7 +109,7 @@ public final class LicensePage extends Page {
         banner(b, bannerIcon(R.drawable.ic_shield_check), T.t("Course License Verification"), T.t("Scan the license QR code to authorize course packages (.pau)"), R.drawable.ic_book_open);
         // "purchase" (re-bind request from the status list) is part of My License.
         String shown = "purchase".equals(tab) ? "device" : tab;
-        String[][] items = {{"activate", T.t("Verify License")}, {"device", T.t("My License")}, {"status", T.t("Licensed Courses")}};
+        String[][] items = {{"activate", T.t("Activate License")}, {"device", T.t("My License")}, {"status", T.t("Licensed Courses")}};
         b.addView(tabs(items, new int[] {R.drawable.ic_qr_code, R.drawable.ic_smartphone, R.drawable.ic_layers}, shown, id -> setTab(id)));
         switch (shown) {
             case "device":
@@ -130,7 +130,7 @@ public final class LicensePage extends Page {
 
     private void copyDeviceId() {
         ClipboardManager cm = (ClipboardManager) ctx().getSystemService(Context.CLIPBOARD_SERVICE);
-        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Device ID", store.deviceId));
+        if (cm != null) cm.setPrimaryClip(ClipData.newPlainText("Device ID", store.displayDeviceId()));
         Ui.toast(ctx(), T.t("Device ID copied."));
     }
 
@@ -173,12 +173,7 @@ public final class LicensePage extends Page {
                 if (i.serverStatus != null)
                     kv(c, "Administrator status", T.t(statusLabel(i.serverStatus)) + " · " + Ui.dateTime(i.serverStatusAt) + (i.serverReason == null || i.serverReason.isEmpty() ? "" : "\n" + i.serverReason));
                 LinearLayout actions = new LinearLayout(ctx());
-                actions.addView(button(null, "Verify", R.drawable.ic_shield_check, false, v -> async(() -> store.licenses.verify(i.courseId), r -> {
-                    Ui.info(ctx(), "Verify", LicenseToken.ACTIVE.equals(r.state) ? T.t("License verified: authorized for this device.") : T.t(r.reason));
-                    rebuild();
-                })), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-                lp.leftMargin = dp(8);
                 actions.addView(button(null, "QR", R.drawable.ic_qr_code, false, v -> showQr(i.courseTitle, i.token, i.maskedNumber == null ? T.t("This QR code activates the course on the device it is issued for.") : T.t("The QR code alone cannot unlock the course; the license number is also required."))), lp);
                 LinearLayout.LayoutParams lp2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
                 lp2.leftMargin = dp(8);
@@ -260,7 +255,7 @@ public final class LicensePage extends Page {
         TextView pasteLabel = Ui.text(ctx(), T.t("Paste the license QR code"), 17, col(R.color.textPrimary), true);
         c.addView(pasteLabel, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         final EditText code = new EditText(ctx());
-        code.setHint(T.t("...or paste the license code (SLSP1....)"));
+        code.setHint(T.t("...or paste the license code (SLSP1..., SLSP2... or SLSP3...)"));
         code.setText(token);
         code.setMinLines(2);
         code.setMaxLines(4);
@@ -313,19 +308,11 @@ public final class LicensePage extends Page {
         num.setImeOptions(EditorInfo.IME_ACTION_DONE);
         numBox.addView(num, Ui.lpMargins(ctx(), ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 6, 0, 0));
         if (!token.isEmpty()) describe(token, inspect, numBox);
-        final View activateButton = button(c, "Verify", R.drawable.ic_check_circle_2, true, v -> {
+        final View activateButton = button(c, "Activate", R.drawable.ic_check_circle_2, true, v -> {
             token = code.getText().toString().trim();
             number = numBox.getVisibility() == View.VISIBLE ? num.getText().toString() : "";
             if (token.isEmpty()) {
-                // Nothing pasted: verify the licenses already on this device.
-                asyncBusy(v, () -> {
-                    List<Licenses.Info> list = store.licenses.list();
-                    for (Licenses.Info i : list) store.licenses.verify(i.courseId);
-                    return list.size();
-                }, n -> {
-                    Ui.toast(ctx(), n == 0 ? T.t("No license activated yet") : T.t("Licenses verified: {n}", "n", n));
-                    rebuild();
-                });
+                Ui.toast(ctx(), T.t("Scan, open or paste the license QR code."));
                 return;
             }
             // Activation decrypts the course to prove the key; the button stays disabled meanwhile.
@@ -530,7 +517,7 @@ public final class LicensePage extends Page {
 
     private void purchase(final LinearLayout b) {
         LinearLayout c = card(b, "Request a license (purchase)", R.drawable.ic_qr_code);
-        c.addView(Ui.text(ctx(), T.t("Show this QR code to your teacher or the license administrator, or send them the request file. It contains only the course and this device ID – no password or key."), 14, col(R.color.textSecondary), false));
+        c.addView(Ui.text(ctx(), T.t("Show this QR code or send this device ID to your teacher or the license administrator. It contains only the device ID — no password or key."), 14, col(R.color.textSecondary), false));
         final List<Library.Pkg> pkgs = store.library.packages();
         if (pkgs.isEmpty()) {
             empty(c, R.drawable.ic_book_open, "Course not installed", "Import the course package (.pau) first; then activate its license here.");
@@ -563,29 +550,14 @@ public final class LicensePage extends Page {
         final ImageView qr = new ImageView(ctx());
         c.addView(qr, Ui.lpMargins(ctx(), dp(260), dp(260), 0, 8, 0, 8));
         ((LinearLayout.LayoutParams) qr.getLayoutParams()).gravity = Gravity.CENTER_HORIZONTAL;
-        final TextView codeView = Ui.text(ctx(), "", 11, col(R.color.textSecondary), false);
-        codeView.setTextIsSelectable(true);
-        c.addView(codeView);
-        final String cid = courseId;
-        async(() -> store.licenses.purchaseRequest(cid, null), text -> {
-            qr.setImageBitmap(Qr.encode(text, dp(260), true));
-            codeView.setText(text);
-        });
-        kv(c, "Device ID", store.deviceId);
+        // The QR code holds only the device ID: the administrator issues the license from it.
+        qr.setImageBitmap(Qr.encode(store.displayDeviceId(), dp(260), true));
+        kv(c, "Device ID", store.displayDeviceId());
         LinearLayout row = new LinearLayout(ctx());
-        row.addView(button(null, "Share", R.drawable.ic_share_2, true, v -> async(() -> store.licenses.purchaseRequestFile(cid, null), text -> {
-            Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, text).putExtra(Intent.EXTRA_SUBJECT, "License request " + store.deviceId);
+        row.addView(button(null, "Share", R.drawable.ic_share_2, true, v -> {
+            Intent i = new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT, store.displayDeviceId()).putExtra(Intent.EXTRA_SUBJECT, "Device ID " + store.displayDeviceId());
             startActivity(Intent.createChooser(i, T.t("Share")));
-        })), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
-        if (Build.VERSION.SDK_INT >= 19) {
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1);
-            lp.leftMargin = dp(8);
-            row.addView(button(null, "Save request file", R.drawable.ic_file_down, false, v -> async(() -> store.licenses.purchaseRequestFile(cid, null), text -> {
-                pendingRequestFile = text;
-                startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain")
-                    .putExtra(Intent.EXTRA_TITLE, "license-request-" + store.deviceId + ".txt"), REQ_SAVE_REQUEST);
-            })), lp);
-        }
+        }), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1));
         c.addView(row);
         c.addView(Ui.text(ctx(), T.t("You receive a license QR code.") + " " + T.t("When you receive the new license for this device, activate it on the Activate License tab."), 13, col(R.color.textSecondary), false));
     }
@@ -594,7 +566,7 @@ public final class LicensePage extends Page {
 
     private void device(LinearLayout b) {
         LinearLayout c = card(b, "This Device", R.drawable.ic_smartphone);
-        TextView id = Ui.text(ctx(), store.deviceId, 24, col(R.color.primary), true);
+        TextView id = Ui.text(ctx(), store.displayDeviceId(), 24, col(R.color.primary), true);
         id.setTypeface(android.graphics.Typeface.MONOSPACE);
         id.setTextIsSelectable(true);
         c.addView(id);

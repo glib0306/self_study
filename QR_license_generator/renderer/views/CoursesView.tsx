@@ -1,101 +1,47 @@
-/** Courses (.pau): import and manage the encrypted course packages licenses are generated for. */
+/**
+ * Courses (.pau): import the course packages built by the Problem Editor, keep
+ * their details (price), and create license QR codes (BMP) for a student's
+ * machine ID: one license per selected course.
+ */
 import React, { useEffect, useState } from 'react';
-import { Archive, BookOpen, CheckCircle2, Eye, Info, KeyRound, Layers, Package, Pause, Pencil, Play, Plus, QrCode, Search, ShieldCheck, Trash2, XCircle } from 'lucide-react';
-import { CoursePackage, IssuerStatus } from '../../shared/generator';
+import { CheckCircle2, Download, Image as ImageIcon, KeyRound, Layers, Package, Pause, Plus, QrCode, Search, ShieldAlert, Trash2, XCircle } from 'lucide-react';
+import { CoursePackage } from '../../shared/generator';
 import { api } from '../lib/api';
 import { useApp, useLoad } from '../lib/app';
 import { formatBytes, formatDateTime } from '../lib/format';
-import { Badge, Card, Empty, Modal, PageHeader, Pagination, ProgressBar, Spinner, StatCard } from '../components/ui';
+import { Badge, Card, Empty, Modal, PageHeader, Pagination, ProgressBar, Spinner } from '../components/ui';
 
-function PackageModal(props: { id: string; onClose: () => void; onChanged: () => void }) {
-  const app = useApp();
-  const t = app.t;
-  const [p, reload] = useLoad<CoursePackage | null>(() => api.packages.get(props.id), [props.id], null);
-  const [notes, setNotes] = useState<string | null>(null);
-  const [code, setCode] = useState<string | null>(null);
-  if (!p)
-    return (
-      <Modal title={t('Package Info')} onClose={props.onClose}>
-        <Spinner />
-      </Modal>
-    );
-  const save = async () => {
-    if ((await app.run(() => api.packages.update(p.id, { notes: notes === null ? p.notes : notes, code: code === null ? p.code : code }), 'Saved.')) !== undefined) {
-      reload();
-      props.onChanged();
+/** Course price, edited in the table: saved when Enter is pressed or the field is left. Empty = no price. */
+function PriceInput(props: { value: number | null; currency: string; onSave: (v: number | null) => Promise<boolean> }) {
+  const shown = props.value === null ? '' : String(props.value);
+  const [text, setText] = useState(shown);
+  useEffect(() => setText(shown), [shown]);
+  const commit = async () => {
+    const v = text.trim() === '' ? null : Number(text);
+    if (v === props.value) return;
+    if (v !== null && (!isFinite(v) || v < 0)) {
+      setText(shown);
+      return;
     }
+    if (!(await props.onSave(v === null ? null : Math.round(v * 100) / 100))) setText(shown);
   };
   return (
-    <Modal title={p.title} onClose={props.onClose} size="wide">
-      <div className="kv wide">
-        <div>{t('Course Name')}</div>
-        <div>{p.title}</div>
-        <div>{t('Course code')}</div>
-        <div>
-          {app.can('courses') ? <input className="input" style={{ maxWidth: 200 }} value={code === null ? p.code : code} onChange={(e) => setCode(e.target.value)} /> : p.code || '-'}
-        </div>
-        <div>{t('Version')}</div>
-        <div>v{p.versionLabel}</div>
-        <div>{t('Package File')}</div>
-        <div>{p.fileName}</div>
-        <div>{t('Size')}</div>
-        <div>{formatBytes(p.size)}</div>
-        <div>{t('Status')}</div>
-        <div>{p.status === 'active' ? <Badge color="green">{t('Active')}</Badge> : <Badge color="amber">{t('Inactive')}</Badge>}</div>
-        <div>{t('Content key')}</div>
-        <div>{p.hasKey ? <Badge color="green">{t('Imported (.paukey)')}</Badge> : <Badge color="red">{t('Missing: import the .paukey file')}</Badge>}</div>
-        <div>{t('Licenses')}</div>
-        <div>{p.licenses}</div>
-        <div>{t('Package ID')}</div>
-        <div className="mono small">{p.id}</div>
-        <div>{t('Course ID')}</div>
-        <div className="mono small">{p.courseId}</div>
-        <div>{t('Publisher fingerprint')}</div>
-        <div className="mono small" style={{ wordBreak: 'break-all' }}>
-          {p.publisherFingerprint}
-        </div>
-        <div>{t('Imported On')}</div>
-        <div>{formatDateTime(p.importedAt)}</div>
-        <div>{t('Notes')}</div>
-        <div>{app.can('courses') ? <textarea className="textarea" rows={2} value={notes === null ? p.notes : notes} onChange={(e) => setNotes(e.target.value)} /> : p.notes || '-'}</div>
-      </div>
-      <div className="row wrap mt" style={{ gap: 8 }}>
-        {app.can('courses') && (
-          <button className="btn primary" onClick={save}>
-            {t('Save')}
-          </button>
-        )}
-        {app.can('courses') && (
-          <button className="btn" onClick={() => app.run(() => api.packages.verify(p.id)).then((m) => m && app.notify(t(m), 'success'))}>
-            <ShieldCheck size={16} /> {t('Verify')}
-          </button>
-        )}
-        {!p.hasKey && app.can('courses') && (
-          <button
-            className="btn"
-            onClick={async () => {
-              if (await app.run(() => api.packages.importKey(p.id), 'Key imported.')) {
-                reload();
-                props.onChanged();
-              }
-            }}
-          >
-            <KeyRound size={16} /> {t('Import key (.paukey)')}
-          </button>
-        )}
-        {p.hasKey && p.status === 'active' && app.can('licenses') && (
-          <button
-            className="btn"
-            onClick={() => {
-              props.onClose();
-              app.navigate('generate', { packageId: p.id });
-            }}
-          >
-            <QrCode size={16} /> {t('Generate License (QR)')}
-          </button>
-        )}
-      </div>
-    </Modal>
+    <span className="row" style={{ gap: 4 }}>
+      <input
+        className="input"
+        type="number"
+        min={0}
+        step="0.01"
+        placeholder="-"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={commit}
+        onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()}
+        style={{ width: 90, padding: '4px 8px' }}
+        data-testid="course-price"
+      />
+      <span className="small muted">{props.currency}</span>
+    </span>
   );
 }
 
@@ -104,12 +50,13 @@ export function CoursesView() {
   const t = app.t;
   const [list, reload] = useLoad<CoursePackage[] | null>(() => api.packages.list(), [app.version], null);
   const [storage] = useLoad<{ used: number; quota: number } | null>(() => api.packages.storage(), [app.version], null);
-  const [issuer] = useLoad<IssuerStatus | null>(() => api.keys.status(), [app.version], null);
-  const linked = !issuer || (!!issuer.certificate && issuer.certificate.state === 'valid');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [selected, setSelected] = useState<string[]>([]);
-  const [viewing, setViewing] = useState<string | null>(null);
+  const [machineId, setMachineId] = useState('');
+  // HX-...: the Learning Explorer found it was cracked (services/integrity.ts there).
+  const crackedId = /^HX-[0-9A-F]{12}$/i.test(machineId.trim());
+  const [issued, setIssued] = useState<{ folder: string; files: Array<{ course: string; number: string; file: string }> } | null>(null);
   const [results, setResults] = useState<Array<{ file: string; ok: boolean; message: string }> | null>(null);
   const pageSize = 10;
 
@@ -135,65 +82,58 @@ export function CoursesView() {
     if (page > lastPage) setPage(lastPage);
   }, [page, lastPage]);
   const rows = filtered.slice((page - 1) * pageSize, page * pageSize);
-  const one = selected.length === 1 ? all.find((p) => p.id === selected[0]) || null : null;
-  const totalSize = all.reduce((s, p) => s + p.size, 0);
   const changed = () => {
     reload();
     app.bump();
   };
-  const setStatus = async (status: 'active' | 'inactive') => {
-    let n = 0;
-    for (const id of selected) if (await app.run(() => api.packages.update(id, { status }))) n += 1;
-    if (n) app.notify(t(status === 'active' ? '{n} package(s) activated.' : '{n} package(s) deactivated.', { n }), 'success');
-    changed();
+  const usable = (p: CoursePackage) => p.status === 'active' && p.hasKey;
+  const openQrImage = async () => {
+    const text = await app.run(() => api.licenses.readQrImage());
+    if (text) setMachineId(text.trim());
+  };
+  const createQr = async () => {
+    const r = await app.run(() => api.licenses.issueForDevice({ packageIds: selected, deviceId: machineId }));
+    if (r) {
+      setIssued(r);
+      app.notify(t('{n} license QR code(s) saved to {path}', { n: r.files.length, path: r.folder }), 'success');
+      changed();
+    }
+  };
+  const savePrice = async (p: CoursePackage, price: number | null): Promise<boolean> => {
+    const r = await app.run(() => api.packages.update(p.id, { price }), 'Price saved.');
+    if (r === undefined) return false;
+    reload();
+    return true;
   };
   const remove = async (ids: string[]) => {
     if (!ids.length) return;
-    const ok = await app.confirm({ title: t('Delete'), message: t('Delete {n} course package(s)? Packages that have licenses cannot be deleted; deactivate them instead.', { n: ids.length }), danger: true, confirmText: t('Delete') });
+    const ok = await app.confirm({ title: t('Delete'), message: t('Delete {n} course package(s)? Licenses already issued for them stay in Reports, but no new license QR can be made until the package is imported again.', { n: ids.length }), danger: true, confirmText: t('Delete') });
     if (!ok) return;
     let n = 0;
     for (const id of ids) if ((await app.run(() => api.packages.remove(id))) !== undefined) n += 1;
     if (n) app.notify(t('{n} course package(s) deleted.', { n }), 'success');
-    setSelected([]);
+    setSelected(selected.filter((x) => ids.indexOf(x) < 0));
     changed();
   };
 
   return (
     <div className="page" data-testid="courses">
       <PageHeader icon={Package} title={t('Courses (.pau)')} subtitle={t('Manage encrypted course packages for license generation')} />
-      <div className="stat-grid">
-        <StatCard icon={BookOpen} label={t('Total Packages')} value={all.length} color="blue" />
-        <StatCard icon={CheckCircle2} label={t('Active')} value={all.filter((p) => p.status === 'active').length} color="green" />
-        <StatCard icon={Archive} label={t('Inactive')} value={all.filter((p) => p.status === 'inactive').length} color="amber" />
-        <StatCard icon={Layers} label={t('Total Size')} value={formatBytes(totalSize)} color="purple" />
-      </div>
       <div className="filter-bar">
         {app.can('courses') && (
           <button className="btn primary" onClick={doImport} data-testid="import">
             <Plus size={18} /> {t('Import Package (.pau)')}
           </button>
         )}
-        <button className="btn soft" disabled={!one} onClick={() => one && setViewing(one.id)}>
-          <Info size={18} /> {t('Package Info')}
-        </button>
-        {app.can('courses') && (
-          <>
-            <button className="btn soft" disabled={!one} onClick={() => one && setViewing(one.id)}>
-              <Pencil size={18} /> {t('Edit')}
-            </button>
-            {one && one.status === 'inactive' ? (
-              <button className="btn soft" onClick={() => setStatus('active')}>
-                <Play size={18} /> {t('Activate')}
-              </button>
-            ) : (
-              <button className="btn soft" disabled={!selected.length} onClick={() => setStatus('inactive')}>
-                <Pause size={18} /> {t('Deactivate')}
-              </button>
-            )}
-            <button className="btn danger-soft" disabled={!selected.length} onClick={() => remove(selected)}>
-              <Trash2 size={18} /> {t('Delete')}
-            </button>
-          </>
+        {app.can('courses') && all.length > 0 && (
+          <button
+            className="btn"
+            onClick={() => app.run(() => api.packages.exportCatalog(selected.length ? selected : null)).then((r) => r && app.notify(t('Course list with {n} course(s) saved to {path}. Give it to the students together with the .pau files (same folder).', { n: r.courses, path: r.file }), 'success'))}
+            data-testid="export-catalog"
+            title={t('Students can only activate licenses from this generator for the courses in the list. Select courses to list only those.')}
+          >
+            <Download size={18} /> {selected.length ? t('Export course list (.pcs) for {n} selected', { n: selected.length }) : t('Export course list (.pcs)')}
+          </button>
         )}
         <div className="search-box" style={{ marginLeft: 'auto', minWidth: 320 }}>
           <Search size={18} />
@@ -208,28 +148,60 @@ export function CoursesView() {
           />
         </div>
       </div>
+      {app.can('licenses') && all.length > 0 && (
+        <Card className="mb" data-testid="issue-card">
+          <div className="row wrap" style={{ gap: 10, alignItems: 'center' }}>
+            <QrCode size={22} color="#2563eb" />
+            <strong>{t('License QR for a machine ID')}</strong>
+            <input
+              className="input mono"
+              style={{ width: 260 }}
+              placeholder={t('Machine ID (HW-...)')}
+              value={machineId}
+              onChange={(e) => setMachineId(e.target.value)}
+              data-testid="machine-id"
+            />
+            <button className="btn" onClick={openQrImage} data-testid="machine-qr-image">
+              <ImageIcon size={16} /> {t('Open QR image')}
+            </button>
+            <button className="btn primary" disabled={!selected.length || !machineId.trim() || crackedId} onClick={createQr} data-testid="create-qr">
+              <Download size={16} /> {t('Create QR (BMP) for {n} course(s)', { n: selected.length })}
+            </button>
+          </div>
+          {crackedId && (
+            <div className="alert error mt" data-testid="cracked-device">
+              <ShieldAlert size={18} />
+              <div>
+                <b>{t('Cracked device')}</b>
+                <div className="small">
+                  {t('Learning Explorer on this device was modified to open courses without a real license. It reset its students and locked learning. No course or score codes are issued for it.')}
+                </div>
+              </div>
+            </div>
+          )}
+          <div className="small muted mt-sm">{t('Tick the courses the student bought, enter the machine ID shown in the student\'s Learning Explorer, and save one QR image per course. The student opens or scans the image in Learning Explorer to activate the course.')}</div>
+          {issued && (
+            <div className="alert success mt small" data-testid="issued">
+              <CheckCircle2 size={18} />
+              <div>
+                {issued.files.map((f) => (
+                  <div key={f.file}>
+                    {f.course} · <span className="mono">{f.number}</span> · {f.file}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+        </Card>
+      )}
       <Card>
         {!list ? (
           <Spinner />
         ) : filtered.length === 0 ? (
-          !linked && all.length === 0 ? (
-            <Empty
-              icon={KeyRound}
-              title={t('Link this generator with the Problem Editor')}
-              hint={t('Packages can be imported once the generator is linked: save the link request and import the certificate on Settings > License.')}
-              action={
-                app.can('settings') ? (
-                  <button className="btn primary" onClick={() => app.navigate('settings', { tab: 'license' })}>
-                    {t('Open Settings')}
-                  </button>
-                ) : undefined
-              }
-            />
-          ) : (
             <Empty
               icon={Package}
               title={t(all.length ? 'No course package matches the search.' : 'No course packages')}
-              hint={t('Import the .pau packages built by the Problem Editor in the "license server" mode, together with their .paukey files.')}
+              hint={t('Import the .pau packages built by the Problem Editor.')}
               action={
                 app.can('courses') && !all.length ? (
                   <button className="btn primary" onClick={doImport}>
@@ -238,18 +210,18 @@ export function CoursesView() {
                 ) : undefined
               }
             />
-          )
         ) : (
           <table className="table">
             <thead>
               <tr>
                 <th style={{ width: 36 }}>
-                  <input type="checkbox" checked={rows.length > 0 && rows.every((r) => selected.indexOf(r.id) >= 0)} onChange={(e) => setSelected(e.target.checked ? rows.map((r) => r.id) : [])} />
+                  <input type="checkbox" checked={rows.some(usable) && rows.filter(usable).every((r) => selected.indexOf(r.id) >= 0)} onChange={(e) => setSelected(e.target.checked ? rows.filter(usable).map((r) => r.id) : [])} />
                 </th>
                 <th>{t('No.')}</th>
                 <th>{t('Course Name')}</th>
                 <th>{t('Package File')}</th>
                 <th>{t('Version')}</th>
+                <th>{t('Price')}</th>
                 <th>{t('Size')}</th>
                 <th>{t('Status')}</th>
                 <th>{t('Imported On')}</th>
@@ -260,7 +232,7 @@ export function CoursesView() {
               {rows.map((p, i) => (
                 <tr key={p.id} className={selected.indexOf(p.id) >= 0 ? 'selected' : ''}>
                   <td>
-                    <input type="checkbox" checked={selected.indexOf(p.id) >= 0} onChange={(e) => setSelected(e.target.checked ? selected.concat([p.id]) : selected.filter((x) => x !== p.id))} />
+                    <input type="checkbox" disabled={!usable(p)} checked={selected.indexOf(p.id) >= 0} onChange={(e) => setSelected(e.target.checked ? selected.concat([p.id]) : selected.filter((x) => x !== p.id))} data-testid="select-course" />
                   </td>
                   <td>{(page - 1) * pageSize + i + 1}</td>
                   <td>
@@ -278,6 +250,15 @@ export function CoursesView() {
                     </span>
                   </td>
                   <td>v{p.versionLabel}</td>
+                  <td className="nowrap">
+                    {app.can('courses') ? (
+                      <PriceInput value={p.price} currency={app.settings.defaultCurrency} onSave={(v) => savePrice(p, v)} />
+                    ) : p.price === null ? (
+                      '-'
+                    ) : (
+                      p.price + ' ' + app.settings.defaultCurrency
+                    )}
+                  </td>
                   <td>{formatBytes(p.size)}</td>
                   <td>
                     {p.status === 'active' ? (
@@ -292,18 +273,10 @@ export function CoursesView() {
                   </td>
                   <td>{formatDateTime(p.importedAt)}</td>
                   <td className="right nowrap">
-                    <button className="icon-btn" title={t('View')} onClick={() => setViewing(p.id)}>
-                      <Eye size={18} color="#2563eb" />
-                    </button>
                     {app.can('courses') && (
-                      <>
-                        <button className="icon-btn" title={t('Edit')} onClick={() => setViewing(p.id)}>
-                          <Pencil size={18} color="#2563eb" />
-                        </button>
-                        <button className="icon-btn" title={t('Delete')} onClick={() => remove([p.id])}>
-                          <Trash2 size={18} color="#dc2626" />
-                        </button>
-                      </>
+                      <button className="icon-btn" title={t('Delete')} onClick={() => remove([p.id])} data-testid="delete-course">
+                        <Trash2 size={18} color="#dc2626" />
+                      </button>
                     )}
                   </td>
                 </tr>
@@ -318,7 +291,7 @@ export function CoursesView() {
           </div>
         )}
       </Card>
-      <div className="grid mt" style={{ gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1.25fr)' }}>
+      <div className="grid mt" style={{ gridTemplateColumns: 'minmax(0, 640px)' }}>
         <Card>
           <div className="row" style={{ gap: 14 }}>
             <Layers size={34} color="#2563eb" />
@@ -335,22 +308,13 @@ export function CoursesView() {
             </div>
           </div>
         </Card>
-        <div className="alert info">
-          <Info size={20} />
-          <div>
-            <strong>{t('Note')}:</strong>
-            <div className="small">{t('Only encrypted course packages (.pau) are supported.')}</div>
-            <div className="small">{t('These packages are used for license generation and offline learning (Windows & Android).')}</div>
-          </div>
-        </div>
       </div>
-      {viewing && <PackageModal id={viewing} onClose={() => setViewing(null)} onChanged={changed} />}
       {results && (
         <Modal title={t('Import (.pau)')} onClose={() => setResults(null)}>
           {results.map((r) => (
             <div key={r.file} className={'alert ' + (r.ok ? 'success' : 'error') + ' small mb'}>
               {r.ok ? <CheckCircle2 size={18} /> : <XCircle size={18} />}
-              <div>
+              <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
                 <strong>{r.file}</strong>
                 <div>{t(r.message)}</div>
               </div>

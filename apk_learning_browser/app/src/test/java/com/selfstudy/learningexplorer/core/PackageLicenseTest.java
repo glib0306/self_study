@@ -206,4 +206,32 @@ public class PackageLicenseTest {
             assertEquals(Fixtures.obj("publisher.json").getString("strangerFingerprint"), p.publisherFingerprint);
         }
     }
+
+    /** SLSP3 (compact QR) texts made by the reference expand to the exact SLSP1 / SLSP2 tokens; damaged ones are refused. */
+    @Test
+    public void compactLicenseTokensExpandExactly() throws Exception {
+        JSONObject lic = Fixtures.obj("licenses.json");
+        int n = 0;
+        for (java.util.Iterator<String> it = lic.keys(); it.hasNext(); ) {
+            Object o = lic.get(it.next());
+            if (!(o instanceof JSONObject) || !((JSONObject) o).has("compact")) continue;
+            JSONObject l = (JSONObject) o;
+            assertTrue(l.getString("compact").startsWith("SLSP3."));
+            assertEquals(l.getString("token"), LicenseCompact.expand(l.getString("compact")));
+            assertEquals(l.getString("token"), LicenseCompact.expand("  " + l.getString("compact") + "\n"));
+            n++;
+        }
+        assertTrue("compact fixtures: " + n, n >= 15);
+        // Classic tokens pass through unchanged.
+        assertEquals(lic.getJSONObject("good").getString("token"), LicenseCompact.expand(lic.getJSONObject("good").getString("token")));
+        // The expanded token verifies like the original.
+        java.util.List<LicenseToken.TrustedKey> trusted = Fixtures.publisher();
+        assertEquals(LicenseToken.parse(lic.getJSONObject("qrOnlyDelegated").getString("token"), trusted).licenseId, LicenseToken.parse(lic.getJSONObject("qrOnlyDelegated").getString("compact"), trusted).licenseId);
+        org.json.JSONArray bad = lic.getJSONArray("compactDamaged");
+        for (int i = 0; i < bad.length() - 1; i++) {
+            final String t = bad.getString(i);
+            assertEquals(t, LicenseCompact.DAMAGED, failure(() -> LicenseCompact.expand(t)));
+        }
+        assertEquals("Unsupported license version.", failure(() -> LicenseCompact.expand(bad.getString(bad.length() - 1))));
+    }
 }

@@ -31,6 +31,7 @@ import androidx.appcompat.app.AppCompatDelegate;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.tabs.TabLayout;
 import com.selfstudy.learningexplorer.R;
+import com.selfstudy.learningexplorer.core.Adaptive;
 import com.selfstudy.learningexplorer.core.DocHtml;
 import com.selfstudy.learningexplorer.core.UserException;
 import com.selfstudy.learningexplorer.data.Learning;
@@ -292,7 +293,7 @@ public final class ReaderActivity extends AppCompatActivity {
         tabs.addTab(tabs.newTab().setText(T.t("Content")), false);
         tabs.addTab(tabs.newTab().setText(T.t("Resources") + (mats != null && mats.length() > 0 ? " (" + mats.length() + ")" : "")), false);
         tabs.addTab(tabs.newTab().setText(T.t("Practice") + (qs != null && qs.length() > 0 ? " (" + qs.length() + ")" : "")), false);
-        if (store.settings().notesEnabled) tabs.addTab(tabs.newTab().setText(T.t("Notes")), false);
+        tabs.addTab(tabs.newTab().setText(T.t("Notes")), false);
         TabLayout.Tab first = tabs.getTabAt(0);
         if (first != null) first.select();
         showTab(0);
@@ -571,10 +572,24 @@ public final class ReaderActivity extends AppCompatActivity {
         LinearLayout col = scrollColumn();
         JSONArray qs = Learning.sorted(ref.section.optJSONArray("questions"));
         if (qs.length() == 0) emptyNote(col, "No practice questions in this section");
+        // Adaptive practice: open questions first, the one closest to a 75% chance of success recommended.
+        Adaptive.Ranking ranking = null;
+        try {
+            ranking = store.learning.practiceRanking(courseId, qs);
+            java.util.Map<String, JSONObject> byId = new java.util.HashMap<>();
+            for (int i = 0; i < qs.length(); i++) byId.put(qs.optJSONObject(i).optString("id"), qs.optJSONObject(i));
+            JSONArray ordered = new JSONArray();
+            for (String id : ranking.order) ordered.put(byId.get(id));
+            qs = ordered;
+        } catch (Exception e) {
+            ranking = null; // keep the author's order
+        }
         for (int i = 0; i < qs.length(); i++) {
             final JSONObject q = qs.optJSONObject(i);
             final LinearLayout c = card(col);
             c.addView(Ui.text(this, T.t("Question {i} of {n}", "i", i + 1, "n", qs.length()) + "  ·  " + T.t("Score: {n} points", "n", Ui.num(q.optDouble("weight", 1))), 12, Ui.color(this, R.color.primary), true));
+            Adaptive.Hint hint = ranking == null ? null : ranking.hints.get(q.optString("id"));
+            if (hint != null) c.addView(fitRow(hint));
             final QuestionView qv = new QuestionView(this, q, courseId);
             c.addView(qv, Ui.lpMargins(this, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, 0, 6, 0, 6));
             final TextView result = Ui.text(this, "", 14, Ui.color(this, R.color.textPrimary), true);
@@ -599,6 +614,32 @@ public final class ReaderActivity extends AppCompatActivity {
             c.addView(result);
             c.addView(check);
         }
+    }
+
+    /** "Recommended next" and the fit of a practice question (easy for you / just right / challenging / mastered). */
+    private View fitRow(Adaptive.Hint hint) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setPadding(0, Ui.dp(this, 4), 0, 0);
+        if (hint.recommended) row.addView(chip(T.t("Recommended next"), 0xFF047857, 0xFFD1FAE5));
+        String label = hint.mastered ? T.t("Mastered") : "easy".equals(hint.fit) ? T.t("Easy for you") : "hard".equals(hint.fit) ? T.t("Challenging") : T.t("Just right");
+        int fg = hint.mastered ? 0xFF475569 : "easy".equals(hint.fit) ? 0xFF047857 : "hard".equals(hint.fit) ? 0xFFC2410C : 0xFF0369A1;
+        int bg = hint.mastered ? 0xFFF1F5F9 : "easy".equals(hint.fit) ? 0xFFECFDF5 : "hard".equals(hint.fit) ? 0xFFFFF7ED : 0xFFE0F2FE;
+        row.addView(chip(label, fg, bg));
+        return row;
+    }
+
+    private TextView chip(String text, int fg, int bg) {
+        TextView v = Ui.text(this, text, 12, fg, true);
+        android.graphics.drawable.GradientDrawable d = new android.graphics.drawable.GradientDrawable();
+        d.setColor(bg);
+        d.setCornerRadius(Ui.dp(this, 12));
+        v.setBackgroundDrawable(d);
+        v.setPadding(Ui.dp(this, 10), Ui.dp(this, 2), Ui.dp(this, 10), Ui.dp(this, 2));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.rightMargin = Ui.dp(this, 6);
+        v.setLayoutParams(lp);
+        return v;
     }
 
     /* ---------------- notes ---------------- */

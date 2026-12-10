@@ -10,14 +10,16 @@ import * as path from 'path';
 import { BrowserSettings, StorageInfo, SystemInfo } from '../shared/browser';
 import { CodeRunResult } from '../shared/domain';
 import { Db } from './db/database';
-import { findJava, findPython, runJava, runPython } from './services/codeRunner';
+import { runJava, runPython } from './services/codeRunner';
 import { audit, Ctx } from './services/context';
 import { DownloadService } from './services/downloads';
 import { ExamService } from './services/exams';
 import { LearningService } from './services/learning';
+import { IntegrityService } from './services/integrity';
 import { LibraryService } from './services/library';
 import { LicenseService, QrImageDecoder } from './services/licenses';
 import { ReportService } from './services/reports';
+import { ScoreCodeService } from './services/scoreCodes';
 import { ScoreEngine } from './services/scoreEngine';
 import { decryptBackup, encryptBackup } from './services/secureStore';
 import { SettingsService } from './services/settings';
@@ -60,23 +62,30 @@ export function createApi(ctx: Ctx, deps: { documentsDir: string; downloadsDir: 
   const library = new LibraryService(ctx, () => settings.get().coursesDir);
   const licenses = new LicenseService(ctx, library, settings, deps.decodeQr);
   library.setKeyProvider(licenses);
+  const integrity = new IntegrityService(ctx, library);
+  licenses.setIntegrity(integrity);
+  library.setLockCheck(() =>
+    integrity.cracked ? 'This device is locked because Learning Explorer was modified. Give the device ID ' + integrity.displayMachineId() + ' to your teacher to receive an unlock code.' : null
+  );
+  /** Looks for signs of a modified Learning Explorer (at sign-in and before results are exported). */
+  const checkIntegrity = () => integrity.check(licenses.tamperedCourses());
   const score = new ScoreEngine(ctx, () => settings.get().scoreRules);
+  const scoreCodes = new ScoreCodeService(ctx, library, score, integrity);
   const learning = new LearningService(ctx, library, score, settings);
   const exams = new ExamService(ctx, library, score);
   const reports = new ReportService(ctx, library, licenses, exams, score);
+  reports.setIntegrity(integrity);
   const sync = new SyncService(ctx, library, licenses, settings);
   sync.seedExistingData();
   const downloads = new DownloadService(library, () => settings.get().watchFolders, () => settings.get().coursesDir);
   const shell = deps.shell;
 
-  const runnerConfig = () => {
-    const s = settings.get();
-    return { pythonPath: s.pythonPath, javaHome: s.javaHome, timeoutSeconds: s.codeTimeoutSeconds };
-  };
+  // Python and the JDK are found automatically (PATH, JAVA_HOME, usual install folders).
+  const runnerConfig = () => ({ pythonPath: '', javaHome: '', timeoutSeconds: 10 });
 
   const handlers = {
     app: {
-      info: () => ({ version: ctx.appVersion, build: BUILD_NUMBER, machineId: ctx.machineId, applicationName: settings.get().applicationName }),
+      info: () => ({ version: ctx.appVersion, build: BUILD_NUMBER, machineId: integrity.displayMachineId(), applicationName: settings.get().applicationName }),
       /** Settings needed before sign-in (theme, language). */
       appearance: () => {
         const s = settings.get();
@@ -91,10 +100,16 @@ export function createApi(ctx: Ctx, deps: { documentsDir: string; downloadsDir: 
         score.ensureStarted(a.id);
         return a;
       },
-      login: (username: unknown, password: unknown) => students.login(username, password),
+      login: (username: unknown, password: unknown) => {
+        const a = students.login(username, password);
+        checkIntegrity();
+        return a;
+      },
       faceLogin: (username: unknown, descriptor: unknown) => {
         if (!settings.get().faceLoginEnabled) throw new UserError('Face sign-in is turned off in Settings.');
-        return students.faceLogin(username, descriptor);
+        const a = students.faceLogin(username, descriptor);
+        checkIntegrity();
+        return a;
       },
       logout: () => {
         students.logout();
@@ -118,6 +133,26 @@ export function createApi(ctx: Ctx, deps: { documentsDir: string; downloadsDir: 
         const files = await ctx.dialogs.openFiles({ title: 'Import course package', filters: [{ name: 'Course package', extensions: ['pau'] }], multiple: true });
         const out = [];
         for (const f of files) out.push(await library.importFile(f));
+        return out;
+      },
+      importCatalog: async () => {
+        const files = await ctx.dialogs.openFiles({ title: 'Import course list', filters: [{ name: 'Course list', extensions: ['pcs'] }], multiple: false });
+        return files.length ? library.importCatalog(files[0]) : null;
+      },
+      catalog: () => library.catalog(),
+      installFromCatalog: async (packageIds: unknown) => {
+        if (!Array.isArray(packageIds) || packageIds.length > 500) throw new UserError('Invalid course selection.');
+        const out = await library.installFromCatalog(packageIds.map((id) => requireId(String(id), 'package')));
+        // Files not beside the course list: let the student show the folder that holds them.
+        if (out.some((r) => !r.ok && / was not found /.test(r.message))) {
+          const picked = await ctx.dialogs.openFiles({ title: 'Choose the course packages (.pau) of the course list', filters: [{ name: 'Course package', extensions: ['pau'] }], multiple: true });
+          if (picked.length) {
+            const folders = picked.map((f) => path.dirname(f));
+            const missing = out.filter((r) => !r.ok && / was not found /.test(r.message)).map((r) => r.packageId);
+            const again = await library.installFromCatalog(missing, folders);
+            return out.map((r) => again.filter((a) => a.packageId === r.packageId)[0] || r);
+          }
+        }
         return out;
       },
       trustPublisher: (courseId: string) => library.trustPackagePublisher(requireId(courseId, 'course')),
@@ -176,12 +211,18 @@ export function createApi(ctx: Ctx, deps: { documentsDir: string; downloadsDir: 
       inspect: (token: unknown) => licenses.inspect(token),
       activate: (token: unknown, number?: unknown) => licenses.activate(token, number),
       readQrImage: () => licenses.readQrImage(),
-      readLicenseFile: () => licenses.readLicenseFile(),
       remove: (licenseId: string) => licenses.remove(requireId(licenseId, 'license')),
       purchaseRequest: (courseId: string, rebindId?: string | null) => licenses.purchaseRequest(requireId(courseId, 'course'), rebindId ? requireId(rebindId, 'license') : null),
       savePurchaseRequest: (courseId: string, rebindId?: string | null) => licenses.savePurchaseRequest(requireId(courseId, 'course'), rebindId ? requireId(rebindId, 'license') : null),
       tokenQr: (licenseId: string) => licenses.tokenQr(requireId(licenseId, 'license')),
       machineId: () => ctx.machineId
+    },
+    /** Learning score status and score codes (studying is locked at 0 or less). */
+    score: {
+      status: () => scoreCodes.status(),
+      redeem: (code: unknown) => scoreCodes.redeem(code),
+      deviceQr: () => scoreCodes.deviceQr(),
+      readQrImage: () => licenses.readQrImage()
     },
     sync: {
       status: () => sync.status(),
@@ -301,11 +342,7 @@ export function createApi(ctx: Ctx, deps: { documentsDir: string; downloadsDir: 
         databaseEncrypted: ctx.db.encrypted,
         courses: library.packages().length,
         licenses: licenses.list().length
-      }),
-      runtimes: () => {
-        const cfg = runnerConfig();
-        return { python: findPython(cfg.pythonPath), java: findJava(cfg.javaHome) };
-      }
+      })
     },
     code: {
       runPython: (source: string, stdin: string): Promise<CodeRunResult> => runPython(source, stdin || '', runnerConfig()),
@@ -313,7 +350,7 @@ export function createApi(ctx: Ctx, deps: { documentsDir: string; downloadsDir: 
     }
   };
 
-  return { handlers, settings, students, library, licenses, learning, exams, reports, score, downloads, sync };
+  return { handlers, settings, students, library, licenses, learning, exams, reports, score, scoreCodes, downloads, sync, integrity };
 }
 
 export type Api = ReturnType<typeof createApi>;

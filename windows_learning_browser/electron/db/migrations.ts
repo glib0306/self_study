@@ -218,5 +218,65 @@ CREATE TABLE license_server_status (
   applied_at TEXT NOT NULL
 );
 `
+  },
+  {
+    // Learning score codes (shared/license.ts, SLSPS2 or SLSPS1): each code id is redeemed once on this device.
+    version: 3,
+    sql: `
+CREATE TABLE score_codes (
+  id TEXT PRIMARY KEY,
+  student_id TEXT NOT NULL,
+  points INTEGER NOT NULL,
+  issuer_fp TEXT NOT NULL,
+  issuer_name TEXT NOT NULL DEFAULT '',
+  issued_at TEXT NOT NULL,
+  redeemed_at TEXT NOT NULL
+);
+`
+  },
+  {
+    // Course lists (.pcs) from the QR License Number Generator (shared/catalog.ts).
+    // header_sha256 binds an installed package to the exact header a course list names.
+    version: 4,
+    sql: `
+ALTER TABLE packages ADD COLUMN header_sha256 TEXT;
+CREATE TABLE catalog_courses (
+  package_id TEXT PRIMARY KEY,
+  course_id TEXT NOT NULL,
+  title TEXT NOT NULL,
+  code TEXT NOT NULL DEFAULT '',
+  version INTEGER NOT NULL,
+  version_label TEXT NOT NULL DEFAULT '',
+  file_name TEXT NOT NULL,
+  size INTEGER NOT NULL DEFAULT 0,
+  header_sha256 TEXT NOT NULL,
+  publisher_fp TEXT NOT NULL,
+  issuer_fp TEXT NOT NULL,
+  issuer_name TEXT NOT NULL DEFAULT '',
+  price REAL,
+  currency TEXT NOT NULL DEFAULT '',
+  folder TEXT NOT NULL DEFAULT '',
+  imported_at TEXT NOT NULL
+);
+`
+  },
+  {
+    // Cracked-device detection (services/integrity.ts): every activated license is kept as proof;
+    // courses studied before this version form the baseline and are not judged.
+    version: 5,
+    sql: `
+CREATE TABLE license_proof (
+  license_id TEXT PRIMARY KEY,
+  course_id TEXT NOT NULL,
+  token TEXT NOT NULL,
+  root_fp TEXT NOT NULL DEFAULT '',
+  recorded_at TEXT NOT NULL
+);
+CREATE INDEX idx_license_proof_course ON license_proof(course_id);
+INSERT OR IGNORE INTO license_proof (license_id, course_id, token, root_fp, recorded_at) SELECT id, course_id, token, '', activated_at FROM licenses;
+CREATE TABLE integrity_baseline (course_id TEXT PRIMARY KEY);
+INSERT OR IGNORE INTO integrity_baseline (course_id)
+  SELECT course_id FROM section_progress UNION SELECT course_id FROM practice_attempts UNION SELECT course_id FROM exam_attempts;
+`
   }
 ];

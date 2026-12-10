@@ -12,9 +12,10 @@ export interface CameraHandle {
   scanQr(): string | null;
 }
 
-export const Camera = forwardRef<CameraHandle, { onReady?: () => void; onError?: (message: string) => void; mirrored?: boolean; overlay?: React.ReactNode; height?: number }>(function Camera(props, ref) {
+export const Camera = forwardRef<CameraHandle, { onReady?: () => void; onError?: (message: string) => void; mirrored?: boolean; overlay?: React.ReactNode; height?: number; /** Ask for a 1080p stream (QR scanning). */ hd?: boolean }>(function Camera(props, ref) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
+  const scanTurn = useRef(0);
   const [error, setError] = useState<string | null>(null);
 
   useImperativeHandle(ref, () => ({
@@ -24,12 +25,23 @@ export const Camera = forwardRef<CameraHandle, { onReady?: () => void; onError?:
       if (!v || !v.videoWidth) return null;
       if (!canvasRef.current) canvasRef.current = document.createElement('canvas');
       const c = canvasRef.current;
-      const scale = Math.min(1, 800 / v.videoWidth);
-      c.width = Math.round(v.videoWidth * scale);
-      c.height = Math.round(v.videoHeight * scale);
+      // Each call reads the frame another way: jsQR finds dense codes (score codes) at different
+      // scales depending on the distance, blur and noise, and a live video offers many frames.
+      const turn = scanTurn.current++ % 3;
+      const vw = v.videoWidth;
+      const vh = v.videoHeight;
+      // Source rectangle: the whole frame, or its centre (where the guide frame is) on turn 2.
+      const sw = turn === 2 ? Math.round(vw * 0.6) : vw;
+      const sh = turn === 2 ? Math.round(vh * 0.9) : vh;
+      const sx = Math.round((vw - sw) / 2);
+      const sy = Math.round((vh - sh) / 2);
+      const scale = Math.min(1, (turn === 1 ? 1280 : 800) / sw);
+      c.width = Math.round(sw * scale);
+      c.height = Math.round(sh * scale);
       const g = c.getContext('2d', { willReadFrequently: true } as CanvasRenderingContext2DSettings);
       if (!g) return null;
-      g.drawImage(v, 0, 0, c.width, c.height);
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(v, sx, sy, sw, sh, 0, 0, c.width, c.height);
       const img = g.getImageData(0, 0, c.width, c.height);
       const code = jsQR(img.data, img.width, img.height, { inversionAttempts: 'dontInvert' });
       return code ? code.data : null;
@@ -45,7 +57,7 @@ export const Camera = forwardRef<CameraHandle, { onReady?: () => void; onError?:
       return;
     }
     navigator.mediaDevices
-      .getUserMedia({ video: { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }, audio: false })
+      .getUserMedia({ video: props.hd ? { width: { ideal: 1920 }, height: { ideal: 1080 }, facingMode: 'user' } : { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' }, audio: false })
       .then((s) => {
         if (cancelled) {
           s.getTracks().forEach((x) => x.stop());

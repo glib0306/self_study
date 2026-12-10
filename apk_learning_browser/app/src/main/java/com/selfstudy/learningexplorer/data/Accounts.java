@@ -99,6 +99,7 @@ public final class Accounts {
         store.db.exec("UPDATE students SET failed_attempts = 0, locked_until = NULL, last_login_at = ? WHERE id = ?", LicenseToken.isoNow(), id);
         Student s = new Student(byId(id));
         store.setStudent(s);
+        store.integrity.check();
         store.score.ensureStarted(id);
         store.audit("login", "student", id, method);
         store.activity("login", "Signed in", "face".equals(method) ? "Face recognition" : "Password");

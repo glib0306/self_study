@@ -3,7 +3,9 @@ package com.selfstudy.learningexplorer.data;
 import android.content.ContentValues;
 
 import com.selfstudy.learningexplorer.core.LicenseToken;
+import com.selfstudy.learningexplorer.core.ScoreCode;
 import com.selfstudy.learningexplorer.core.ScoreRules;
+import com.selfstudy.learningexplorer.core.UserException;
 
 import org.json.JSONObject;
 
@@ -12,8 +14,9 @@ import java.util.List;
 /**
  * Learning score (SRS 6.3). Every student starts at 500 points the first time
  * they start learning; afterwards the score changes only through events whose
- * points come from the configurable rules. Events keep the running balance,
- * clamped to the configured range, so the history explains every change.
+ * points come from the fixed rules, or from score codes. Events keep the
+ * running balance, clamped to -100..1000, so the history explains every
+ * change. At 0 or less studying is locked until a score code adds points.
  */
 public final class ScoreEngine {
     private final Store store;
@@ -82,6 +85,81 @@ public final class ScoreEngine {
         } catch (Exception ignored) {
             // payload is built from plain values
         }
+    }
+
+    /* ---------------- learning lock and score codes ---------------- */
+
+    /** True while the student's learning score is 0 or less: learning and assessments are locked. */
+    public boolean isBlocked(String studentId) {
+        return store.integrity.cracked() || current(studentId) < ScoreCode.MIN_TO_STUDY;
+    }
+
+    /** Throws while the score is 0 or less (sections, practice, completion and new assessments). */
+    public void requireCanStudy(String studentId) throws UserException {
+        store.integrity.requireNotLocked();
+        if (isBlocked(studentId))
+            throw new UserException("Your learning score is 0 or less, so studying is locked. Give your device ID (" + store.deviceId + ") to your teacher or the license administrator and enter the score code you receive.");
+    }
+
+    /**
+     * Redeems a score code from the QR License Generator for the signed-in
+     * student: it must chain to a trusted publisher, name this device (and this
+     * student when it names one) and not have been used before. Returns the
+     * points added.
+     */
+    public int redeem(String text) throws UserException {
+        final Student me = store.requireStudent();
+        if (text == null || text.trim().isEmpty()) throw new UserException("Enter or scan the score code.");
+        List<LicenseToken.TrustedKey> keys = store.library.trustedKeys();
+        if (keys.isEmpty()) throw new UserException("No trusted course publisher yet. Import a course package and confirm its publisher first.");
+        final ScoreCode c = ScoreCode.parse(text, keys);
+        if (!c.deviceId.equalsIgnoreCase(store.deviceId)) throw new UserException("This score code is for another device (" + c.deviceId + "). This device is " + store.displayDeviceId() + ".");
+        if (Integrity.UNLOCK_USER.equals(c.username)) return unlock(c, me);
+        if (store.integrity.cracked())
+            throw new UserException("This device is locked because Learning Explorer was modified. Only an unlock code from the license administrator for " + store.displayDeviceId() + " opens it.");
+        if (c.username != null && !c.username.equalsIgnoreCase(me.username)) throw new UserException("This score code is for the student \"" + c.username + "\".");
+        final int[] added = {0};
+        try {
+            store.db.tx(() -> {
+                if (store.db.count("SELECT COUNT(*) FROM score_codes WHERE id = ?", c.id) > 0) throw new UserException("This score code was already used.");
+                store.db.exec("INSERT INTO score_codes (id, student_id, points, issuer_fp, issuer_name, issued_at, redeemed_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    c.id, me.id, c.points, c.publisherFingerprint, c.issuerName == null ? "" : c.issuerName, c.issuedAt, LicenseToken.isoNow());
+                added[0] = apply(me.id, "adjust", c.points, null, c.id, "Score code from " + (c.issuerName == null || c.issuerName.isEmpty() ? "license administrator" : c.issuerName) + " (+" + c.points + ")");
+            });
+        } catch (UserException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new UserException("The score code could not be saved.");
+        }
+        store.audit("redeem", "score_code", c.id, "+" + added[0]);
+        store.activity("score", "Score code redeemed", "+" + added[0] + " points");
+        return added[0];
+    }
+
+    /**
+     * An unlock code (user "#unlock") lifts the crack lock, restores the study
+     * history kept when the lock started and adds its points; it works once.
+     * Returns the points added.
+     */
+    private int unlock(final ScoreCode c, final Student me) throws UserException {
+        if (!store.integrity.cracked()) throw new UserException("This device is not locked, so the unlock code is not needed.");
+        final int pts = Math.max(0, c.points);
+        final int[] added = {0};
+        try {
+            store.db.tx(() -> {
+                if (store.db.count("SELECT COUNT(*) FROM score_codes WHERE id = ?", c.id) > 0) throw new UserException("This unlock code was already used.");
+                store.db.exec("INSERT INTO score_codes (id, student_id, points, issuer_fp, issuer_name, issued_at, redeemed_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    c.id, me.id, pts, c.publisherFingerprint, c.issuerName == null ? "" : c.issuerName, c.issuedAt, LicenseToken.isoNow());
+                store.integrity.unlock(c.id);
+                if (pts > 0)
+                    added[0] = apply(me.id, "adjust", pts, null, c.id, "Unlock code from " + (c.issuerName == null || c.issuerName.isEmpty() ? "license administrator" : c.issuerName) + " (+" + pts + ")");
+            });
+        } catch (UserException e) {
+            throw e;
+        } catch (Exception e) {
+            throw new UserException("The unlock code could not be saved.");
+        }
+        return added[0];
     }
 
     public List<ContentValues> events(String studentId, int limit) {

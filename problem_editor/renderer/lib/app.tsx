@@ -7,8 +7,9 @@ import { AlertTriangle, CheckCircle2, Info, X } from 'lucide-react';
 import { AppSettings, Permission, ROLE_PERMISSIONS, User } from '../../shared/domain';
 import { api } from './api';
 import { errorMessage } from './format';
+import { setUiLanguage } from './i18n';
 
-export type PageId = 'dashboard' | 'courses' | 'content' | 'questions' | 'assessments' | 'packages' | 'media' | 'licensing' | 'reports' | 'settings';
+export type PageId = 'courses' | 'content' | 'questions' | 'assessments' | 'packages' | 'media' | 'settings';
 
 export interface NavParams {
   courseId?: string | null;
@@ -94,6 +95,8 @@ export function AppProvider(props: {
   useEffect(() => {
     document.body.classList.toggle('theme-dark', settings.theme === 'dark');
   }, [settings.theme]);
+
+  useEffect(() => setUiLanguage(settings.uiLanguage === 'zh-CN' ? 'zh-CN' : 'en'), [settings.uiLanguage]);
 
   const notify = useCallback((text: string, kind: Toast['kind'] = 'info') => {
     toastId.current += 1;

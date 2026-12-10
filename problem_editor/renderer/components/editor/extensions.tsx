@@ -4,6 +4,7 @@
  */
 import React, { useState } from 'react';
 import { Extension, mergeAttributes, Node } from '@tiptap/core';
+import Blockquote from '@tiptap/extension-blockquote';
 import CodeBlockLowlight from '@tiptap/extension-code-block-lowlight';
 import Image from '@tiptap/extension-image';
 import { NodeViewContent, NodeViewProps, NodeViewWrapper, ReactNodeViewRenderer } from '@tiptap/react';
@@ -186,3 +187,45 @@ export const RunnableCodeBlock = CodeBlockLowlight.extend({
     return ReactNodeViewRenderer(CodeBlockView);
   }
 }).configure({ lowlight, defaultLanguage: 'text' });
+
+/* ---------------- quote boxes: colour and shape ---------------- */
+
+/**
+ * Colours and shapes of quote boxes. The Learning Explorers draw the same
+ * names (windows_learning_browser DocView.tsx, Android core/DocHtml.java);
+ * unknown values fall back to blue / bar.
+ */
+export const BOX_TONES: Array<{ id: string; label: string; color: string }> = [
+  { id: 'blue', label: 'Blue (note)', color: '#3b82f6' },
+  { id: 'green', label: 'Green (tip)', color: '#16a34a' },
+  { id: 'amber', label: 'Amber (warning)', color: '#d97706' },
+  { id: 'red', label: 'Red (important)', color: '#dc2626' },
+  { id: 'purple', label: 'Purple (example)', color: '#9333ea' },
+  { id: 'gray', label: 'Gray (aside)', color: '#64748b' }
+];
+export const BOX_SHAPES: Array<{ id: string; label: string }> = [
+  { id: 'bar', label: 'Side bar' },
+  { id: 'box', label: 'Framed box' },
+  { id: 'rounded', label: 'Rounded card' },
+  { id: 'outline', label: 'Dashed outline' }
+];
+const TONE_IDS = BOX_TONES.map((t) => t.id);
+const SHAPE_IDS = BOX_SHAPES.map((s) => s.id);
+
+/** Quote block with a colour (tone) and a shape, kept in the document JSON as attributes. */
+export const QuoteBox = Blockquote.extend({
+  addAttributes() {
+    return {
+      tone: {
+        default: null,
+        parseHTML: (el: HTMLElement) => (TONE_IDS.indexOf(el.getAttribute('data-tone') || '') >= 0 ? el.getAttribute('data-tone') : null),
+        renderHTML: (attrs: Record<string, unknown>) => (attrs.tone ? { 'data-tone': attrs.tone } : {})
+      },
+      shape: {
+        default: null,
+        parseHTML: (el: HTMLElement) => (SHAPE_IDS.indexOf(el.getAttribute('data-shape') || '') >= 0 ? el.getAttribute('data-shape') : null),
+        renderHTML: (attrs: Record<string, unknown>) => (attrs.shape ? { 'data-shape': attrs.shape } : {})
+      }
+    };
+  }
+});

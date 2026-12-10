@@ -10,6 +10,17 @@ import { audit, Ctx } from './context';
 const SCRYPT = { N: 16384, r: 8, p: 1 };
 const MAX_FAILURES = 5;
 const LOCK_MS = 30 * 1000;
+/** Each further lockout of the same account doubles the wait, up to this limit. */
+const MAX_LOCK_MS = 30 * 60 * 1000;
+
+export function lockDuration(lockouts: number): number {
+  return Math.min(MAX_LOCK_MS, LOCK_MS * Math.pow(2, Math.max(0, lockouts - 1)));
+}
+
+function waitText(ms: number): string {
+  const s = Math.ceil(ms / 1000);
+  return s < 120 ? s + ' seconds' : Math.ceil(s / 60) + ' minutes';
+}
 
 /**
  * Administrator created automatically on a fresh profile, so the first start
@@ -114,25 +125,39 @@ export class AuthService {
 
   login(username: unknown, password: unknown): User {
     const name = typeof username === 'string' ? username.trim().toLowerCase() : '';
-    const state = this.failures.get(name);
-    if (state && state.lockedUntil > Date.now())
-      throw new UserError('Too many failed attempts. Try again in ' + Math.ceil((state.lockedUntil - Date.now()) / 1000) + ' seconds.');
     const row = this.ctx.db.get<UserRow>('SELECT ' + USER_COLUMNS + ' FROM users WHERE username = :u', { u: name });
+    // Existing accounts keep their lockout in the database; unknown names only in memory.
+    const lock = row
+      ? this.ctx.db.get<{ failed: number; lockouts: number; until: string | null }>('SELECT failed_attempts AS failed, lockouts, locked_until AS until FROM users WHERE id = :id', { id: row.id })
+      : null;
+    const state = this.failures.get(name);
+    const lockedUntil = lock ? (lock.until ? new Date(lock.until).getTime() : 0) : state ? state.lockedUntil : 0;
+    if (lockedUntil > Date.now()) throw new UserError('Too many failed attempts. Try again in ' + waitText(lockedUntil - Date.now()) + '.');
     const ok = !!row && typeof password === 'string' && verifyPassword(password, row);
     if (!row || !ok) {
-      const next = { count: (state ? state.count : 0) + 1, lockedUntil: 0 };
-      if (next.count >= MAX_FAILURES) {
-        next.lockedUntil = Date.now() + LOCK_MS;
-        next.count = 0;
+      if (row && lock) {
+        const failed = lock.failed + 1;
+        if (failed >= MAX_FAILURES) {
+          const lockouts = lock.lockouts + 1;
+          const until = new Date(Date.now() + lockDuration(lockouts)).toISOString();
+          this.ctx.db.run('UPDATE users SET failed_attempts = 0, lockouts = :n, locked_until = :t WHERE id = :id', { n: lockouts, t: until, id: row.id });
+          audit(this.ctx, 'locked', 'user', row.id, 'until ' + until);
+        } else this.ctx.db.run('UPDATE users SET failed_attempts = :f WHERE id = :id', { f: failed, id: row.id });
+      } else {
+        const next = { count: (state ? state.count : 0) + 1, lockedUntil: 0 };
+        if (next.count >= MAX_FAILURES) {
+          next.lockedUntil = Date.now() + LOCK_MS;
+          next.count = 0;
+        }
+        this.failures.set(name, next);
       }
-      this.failures.set(name, next);
       audit(this.ctx, 'login_failed', 'user', row ? row.id : null, name);
       throw new UserError('Incorrect username or password.');
     }
     if (row.status !== 'active') throw new UserError('This account is disabled.');
     this.failures.delete(name);
     const at = nowIso();
-    this.ctx.db.run('UPDATE users SET last_login_at = :at WHERE id = :id', { at, id: row.id });
+    this.ctx.db.run('UPDATE users SET last_login_at = :at, failed_attempts = 0, lockouts = 0, locked_until = NULL WHERE id = :id', { at, id: row.id });
     const user = toUser(Object.assign({}, row, { lastLoginAt: at }));
     this.ctx.session.user = user;
     audit(this.ctx, 'login', 'user', user.id);
@@ -169,7 +194,8 @@ export class AuthService {
 
   private setPassword(id: string, password: string): void {
     const salt = randomBytes(16).toString('hex');
-    this.ctx.db.run('UPDATE users SET password_hash = :h, password_salt = :s WHERE id = :id', { h: hashPassword(password, salt), s: salt, id });
+    // A new password also releases a lockout.
+    this.ctx.db.run('UPDATE users SET password_hash = :h, password_salt = :s, failed_attempts = 0, lockouts = 0, locked_until = NULL WHERE id = :id', { h: hashPassword(password, salt), s: salt, id });
   }
 
   /* ---------------- administration (requires 'users') ---------------- */

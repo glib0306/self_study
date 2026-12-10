@@ -2,16 +2,22 @@
   "name": "self-learning-support-apps",
   "version": "1.0.0",
   "private": true,
-  "description": "Shared node_modules for the Problem Editor, QR License Number Generator and Windows Learning Explorer (run npm install here once).",
+  "description": "Shared node_modules for the Problem Editor, QR License Number Generator, Teacher and Windows Learning Explorer (run npm install here once).",
   "license": "UNLICENSED",
   "scripts": {
     "install:all": "npm install",
     "build:editor": "cd problem_editor && npm run build",
     "build:generator": "cd QR_license_generator && npm run build",
     "build:windows": "cd windows_learning_browser && npm run build",
+    "build:teacher": "cd teacher && npm run build",
     "dist:editor": "cd problem_editor && npm run dist",
     "dist:generator": "cd QR_license_generator && npm run dist",
-    "dist:windows": "cd windows_learning_browser && npm run dist"
+    "dist:windows": "cd windows_learning_browser && npm run dist",
+    "dist:teacher": "cd teacher && npm run dist",
+    "pack:editor": "cd problem_editor && npm run pack",
+    "pack:generator": "cd QR_license_generator && npm run pack",
+    "pack:windows": "cd windows_learning_browser && npm run pack",
+    "pack:teacher": "cd teacher && npm run pack"
   },
   "dependencies": {
     "jsqr": "1.4.0",

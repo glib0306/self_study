@@ -1,6 +1,6 @@
 /**
  * Dashboard, course summaries, results and progress reports (SRS 4.5, 6.4, 9),
- * and the result export read by the Problem Editor ("slsp-results" v1).
+ * and the result export read by the Teacher app ("slsp-results" v1).
  */
 import * as fs from 'fs';
 import * as XLSX from 'xlsx';
@@ -8,9 +8,40 @@ import { ActivityItem, CourseStatus, CourseSummary, HomeData, INITIAL_LEARNING_S
 import { nowIso, UserError } from '../util/common';
 import { audit, Ctx } from './context';
 import { ExamService } from './exams';
+import { IntegrityService } from './integrity';
 import { LibraryService, versionLabel } from './library';
 import { LicenseService } from './licenses';
 import { ScoreEngine } from './scoreEngine';
+import { findQuestion } from './learning';
+import { Question } from '../../shared/domain';
+
+const clip = (s: string, n: number) => {
+  const t = String(s || '').replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim();
+  return t.length > n ? t.slice(0, n - 1) + '…' : t;
+};
+
+/** A readable name for a question in the Teacher's reports. */
+export function questionLabel(q: Question): string {
+  return clip(q.title, 160) || clip(q.description, 160) || q.type.replace(/_/g, ' ');
+}
+
+/** The correct answer as plain text, for the Teacher's question analysis. */
+export function correctAnswerText(q: Question): string {
+  const s = q.spec;
+  const opt = (opts: Array<{ id: string; text: string }>, ids: string[]) =>
+    opts.map((o, i) => (ids.indexOf(o.id) >= 0 ? String.fromCharCode(65 + i) + '. ' + clip(o.text, 80) : '')).filter(Boolean).join('; ');
+  let out = '';
+  switch (s.type) {
+    case 'single_choice': out = opt(s.options, s.correctOptionId ? [s.correctOptionId] : []); break;
+    case 'multiple_choice': out = opt(s.options, s.correctOptionIds); break;
+    case 'fill_blank': out = s.blanks.map((b, i) => (s.blanks.length > 1 ? '(' + (i + 1) + ') ' : '') + (b.acceptedAnswers || []).join(' / ')).join('; '); break;
+    case 'matching': out = s.pairs.map((p) => clip(p.left, 40) + ' → ' + clip(p.right, 40)).join('; '); break;
+    case 'figure_selection': out = s.regions.filter((r) => r.correct).map((r) => r.label).join('; '); break;
+    case 'audio_listening': out = s.answerMode === 'text' ? s.acceptedAnswers.join(' / ') : opt(s.options, s.correctOptionIds); break;
+    case 'jigsaw': out = 'Complete the ' + s.rows + '×' + s.cols + ' picture'; break;
+  }
+  return clip(out, 300);
+}
 
 export function courseHue(courseId: string): number {
   let h = 0;
@@ -19,7 +50,13 @@ export function courseHue(courseId: string): number {
 }
 
 export class ReportService {
+  private integrity: IntegrityService | null = null;
+
   constructor(private ctx: Ctx, private library: LibraryService, private licenses: LicenseService, private exams: ExamService, private score: ScoreEngine) {}
+
+  setIntegrity(integrity: IntegrityService): void {
+    this.integrity = integrity;
+  }
 
   private sid(): string {
     if (!this.ctx.student) throw new UserError('Please sign in first.');
@@ -66,10 +103,10 @@ export class ReportService {
         size: p.size,
         importedAt: p.importedAt,
         publisherFingerprint: p.publisherFp,
-        publisherTrusted: this.library.isTrusted(p.publisherFp),
+        publisherTrusted: this.library.packageTrusted(p),
         counts: meta ? meta.counts : null,
         license,
-        authorized: !!license && license.state === 'active' && this.library.isTrusted(p.publisherFp),
+        authorized: !!license && license.state === 'active' && this.library.packageTrusted(p),
         status,
         progressPercent: progress,
         sectionsCompleted,
@@ -175,7 +212,7 @@ export class ReportService {
     };
   }
 
-  /** Result records in the format the Problem Editor imports (Reports > Import results). */
+  /** Result records in the format the Teacher app imports (Import Results). */
   resultRecords(): unknown[] {
     const me = this.ctx.student;
     if (!me) throw new UserError('Please sign in first.');
@@ -196,16 +233,52 @@ export class ReportService {
     }));
   }
 
+  /** Adds question titles and correct answers so the Teacher app can name each question. */
+  async withQuestionInfo(records: Array<Record<string, unknown>>): Promise<Array<Record<string, unknown>>> {
+    const docs = new Map<string, unknown>();
+    for (const r of records) {
+      const courseId = String(r.courseId);
+      if (docs.has(courseId)) continue;
+      try {
+        docs.set(courseId, await this.library.load(courseId));
+      } catch (_e) {
+        docs.set(courseId, null); // course removed or locked: the teacher sees the question ID
+      }
+    }
+    return records.map((r) => {
+      const doc = docs.get(String(r.courseId));
+      const titles: Record<string, string> = {};
+      const answers: Record<string, string> = {};
+      Object.keys((r.questionFractions as Record<string, number>) || {}).forEach((qid) => {
+        const f = doc ? findQuestion(doc as Parameters<typeof findQuestion>[0], qid) : null;
+        if (!f) return;
+        titles[qid] = questionLabel(f.question);
+        const a = correctAnswerText(f.question);
+        if (a) answers[qid] = a;
+      });
+      return Object.assign({}, r, { questionTitles: titles, questionAnswers: answers });
+    });
+  }
+
   async exportResults(): Promise<string | null> {
-    const records = this.resultRecords();
-    if (records.length === 0) throw new UserError('There are no examination results to export yet.');
+    // The teacher learns about a modified Learning Explorer from this file (services/integrity.ts).
+    const device = this.integrity ? this.integrity.check(this.licenses.tamperedCourses()) : { cracked: false, detectedAt: null, reasons: [] };
+    const records = await this.withQuestionInfo(this.resultRecords() as Array<Record<string, unknown>>);
+    if (records.length === 0 && !device.cracked) throw new UserError('There are no examination results to export yet.');
     const target = await this.ctx.dialogs.saveFile({
       title: 'Export results for the teacher',
-      defaultPath: 'results-' + (this.ctx.student ? this.ctx.student.username : 'student') + '-' + nowIso().slice(0, 10) + '.json',
-      filters: [{ name: 'Result file', extensions: ['json'] }]
+      defaultPath: 'results-' + (this.ctx.student ? this.ctx.student.username : 'student') + '-' + nowIso().slice(0, 10) + '.result',
+      filters: [{ name: 'Result file', extensions: ['result'] }]
     });
     if (!target) return null;
-    fs.writeFileSync(target, JSON.stringify({ format: 'slsp-results', formatVersion: 1, exportedAt: nowIso(), results: records }, null, 2), 'utf8');
+    const deviceInfo = {
+      machineId: this.integrity ? this.integrity.displayMachineId() : this.ctx.machineId,
+      cracked: device.cracked,
+      detectedAt: device.detectedAt,
+      reasons: device.reasons,
+      students: this.ctx.db.all<{ u: string }>('SELECT username AS u FROM students ORDER BY username').map((x) => x.u)
+    };
+    fs.writeFileSync(target, JSON.stringify({ format: 'slsp-results', formatVersion: 1, exportedAt: nowIso(), device: deviceInfo, results: records }, null, 2), 'utf8');
     audit(this.ctx, 'export', 'results', null, records.length + ' results');
     return target;
   }

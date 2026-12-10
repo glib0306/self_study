@@ -71,6 +71,8 @@ export interface CoursePackage {
   status: PackageStatus;
   importedAt: Timestamp;
   notes: string;
+  /** Sales price of one license for this course (null: not set). */
+  price: number | null;
   /** Whether the content key is available (from the .paukey file). */
   hasKey: boolean;
   licenses: number;
@@ -336,7 +338,7 @@ export interface DashboardData {
   students: number;
 }
 
-export type ReportType = 'license_summary' | 'course_licenses' | 'student_licenses' | 'devices' | 'sales' | 'activity' | 'synced_results' | 'synced_progress';
+export type ReportType = 'license_summary' | 'course_licenses' | 'student_licenses' | 'devices' | 'sales' | 'score_sales' | 'activity' | 'synced_results' | 'synced_progress';
 
 export const REPORT_TYPE_LABELS: Record<ReportType, string> = {
   license_summary: 'License Summary',
@@ -345,6 +347,7 @@ export const REPORT_TYPE_LABELS: Record<ReportType, string> = {
   devices: 'Devices',
   sales: 'Sales',
   activity: 'License Activity',
+  score_sales: 'Score code sales',
   synced_results: 'Learning results (synced)',
   synced_progress: 'Learning progress (synced)'
 };

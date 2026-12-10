@@ -88,6 +88,7 @@ public final class AssessmentsPage extends Page {
     protected void build(LinearLayout root) {
         root.addView(header("Assessments", R.drawable.ic_clipboard_check, action(R.drawable.ic_bar_chart_3, "Results & Reports", v -> main().show("results", null))));
         final LinearLayout b = scrollBody(root);
+        if (scoreLock(b)) return;
         // Listing assessments decrypts the licensed courses: a spinner until it is done.
         asyncLoading(b, () -> {
             Data d = new Data();

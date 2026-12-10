@@ -37,9 +37,31 @@ android {
         buildTypes.release.signingConfig signingConfigs.release
     }
 
+    // SHA-256 of the signing certificate each build type is signed with. The app compares it with
+    // its own signature at run time (data/Integrity.java): a repackaged APK carries another one.
+    // Empty when the keystore cannot be read (the check is then skipped).
+    def signerSha = { File store, String storePass, String alias ->
+        try {
+            if (store == null || !store.exists()) return ''
+            def ks = java.security.KeyStore.getInstance('JKS')
+            store.withInputStream { ks.load(it, storePass.toCharArray()) }
+            def cert = ks.getCertificate(alias)
+            if (cert == null) return ''
+            return java.security.MessageDigest.getInstance('SHA-256').digest(cert.encoded).encodeHex().toString()
+        } catch (Exception e) {
+            return ''
+        }
+    }
+    def debugStore = new File(System.getProperty('user.home'), '.android/debug.keystore')
+
     buildTypes {
+        debug {
+            buildConfigField 'String', 'SIGNER_SHA256', '"' + signerSha(debugStore, 'android', 'androiddebugkey') + '"'
+        }
         release {
             minifyEnabled false
+            def rel = signingConfigs.findByName('release')
+            buildConfigField 'String', 'SIGNER_SHA256', '"' + (rel == null ? '' : signerSha(rel.storeFile, rel.storePassword, rel.keyAlias)) + '"'
         }
     }
 

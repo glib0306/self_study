@@ -4,28 +4,21 @@ import {
   CheckCircle2,
   Database,
   FileArchive,
-  FileCheck2,
-  FolderOpen,
   FolderTree,
-  HardDriveDownload,
-  History,
   Info,
-  KeyRound,
   Lock,
-  Network,
   Package,
   PenLine,
   Settings2,
   ShieldCheck,
-  Trash2,
   XCircle
 } from 'lucide-react';
 import { AuthorizationMode, Course, CourseNode, PackageRecord } from '../../shared/domain';
 import { api, onEvent } from '../lib/api';
 import { useApp, useLoad } from '../lib/app';
-import { formatBytes, formatDateTime } from '../lib/format';
+import { formatBytes } from '../lib/format';
 import { CourseTree } from '../components/CourseTree';
-import { Badge, Card, Check, CourseSelect, Empty, Modal, PageHeader } from '../components/ui';
+import { Card, Check, CourseSelect, Empty, PageHeader } from '../components/ui';
 
 interface Progress {
   step: number;
@@ -34,7 +27,6 @@ interface Progress {
   done: boolean;
 }
 
-type VerifyReport = NonNullable<Awaited<ReturnType<typeof api.packages.verifyFile>>>;
 
 const STEPS = [
   { label: 'Collect', icon: Database },
@@ -56,7 +48,8 @@ export function PackagesView() {
   const [packages, reloadPackages] = useLoad(() => (courseId ? api.packages.list(courseId) : Promise.resolve([] as PackageRecord[])), [courseId, app.version], [] as PackageRecord[]);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [version, setVersion] = useState('1.0.0');
-  const [authMode, setAuthMode] = useState<AuthorizationMode>(app.settings.defaultAuthMode);
+  // The .pau itself carries its content key for the QR License Number Generator (header.escrow).
+  const authMode: AuthorizationMode = 'license_server';
   const [includeMaterials, setIncludeMaterials] = useState(true);
   const [includeCodeAndZip, setIncludeCodeAndZip] = useState(true);
   const [includeQuestions, setIncludeQuestions] = useState(true);
@@ -64,8 +57,6 @@ export function PackagesView() {
   const [publish, setPublish] = useState(false);
   const [progress, setProgress] = useState<Progress | null>(null);
   const [building, setBuilding] = useState(false);
-  const [selectedPkg, setSelectedPkg] = useState<string | null>(app.params.packageId || null);
-  const [report, setReport] = useState<VerifyReport | null>(null);
 
   useEffect(() => {
     if ((!courseId || !courses.some((c) => c.id === courseId)) && courses.length > 0) setCourseId(courses[0].id);
@@ -116,7 +107,8 @@ export function PackagesView() {
     setBuilding(false);
     if (record) {
       app.notify('Package ' + record.fileName + ' built (' + formatBytes(record.size) + ')', 'success');
-      setSelectedPkg(record.id);
+      // Hand the finished .pau to the user right away: choose where to save it.
+      await app.run(() => api.packages.saveCopy(record.id)).then(saved('Saved to'));
       // Suggest the next version for the following build.
       if (course && record.versionLabel === course.versionLabel) await api.courses.update(course.id, { versionLabel: bumpVersion(record.versionLabel) }).catch(() => undefined);
       reloadPackages();
@@ -125,25 +117,6 @@ export function PackagesView() {
     } else setProgress(null);
   };
 
-  const pkg = packages.find((p) => p.id === selectedPkg) || packages[0] || null;
-  const verify = async (p: PackageRecord) => {
-    const r = await app.run(() => api.packages.verify(p.id));
-    if (r) {
-      setReport(r);
-      reloadPackages();
-    }
-  };
-  const verifyFile = async () => {
-    const r = await app.run(() => api.packages.verifyFile());
-    if (r) setReport(r);
-  };
-  const setStatus = async (p: PackageRecord, status: 'draft' | 'published') => {
-    if (await app.run(() => api.packages.setStatus(p.id, status), status === 'published' ? 'Package published' : 'Package set to draft')) reloadPackages();
-  };
-  const remove = async (p: PackageRecord) => {
-    if (!(await app.confirm({ title: 'Delete package', message: 'Remove v' + p.versionLabel + ' from the history and delete ' + p.fileName + '?', confirmText: 'Delete', danger: true }))) return;
-    if (await app.run(() => api.packages.remove(p.id, true).then(() => true), 'Package deleted')) reloadPackages();
-  };
   const saved = (msg: string) => (file: string | null | undefined | void) => file && app.notify(msg + ' ' + file, 'success');
 
   const stepState = (i: number) => {
@@ -158,12 +131,9 @@ export function PackagesView() {
       <PageHeader
         icon={Package}
         title="Package & Export"
-        subtitle="Build encrypted .pau course packages for the Learning Browser and distribute them"
+        subtitle="Build encrypted .pau course packages for Learning Explorer"
         actions={
           <>
-            <button className="btn" onClick={verifyFile}>
-              <FileCheck2 size={17} /> Verify .pau File
-            </button>
             <button className="btn accent" onClick={build} disabled={building || !courseId || checked.size === 0 || !version} title={!version ? 'Enter a package version' : undefined}>
               <Package size={17} /> {building ? 'Building…' : 'Build .pau'}
             </button>
@@ -237,22 +207,6 @@ export function PackagesView() {
               <Check checked={includeQuestions} onChange={setIncludeQuestions} label="Questions and assessments" />
             </div>
             <div className="section-label mt">Security & output</div>
-            <div className="grid cols-2" style={{ gap: 10 }}>
-              <label className={'radio-card' + (authMode === 'qr_offline' ? ' active' : '')}>
-                <input type="radio" checked={authMode === 'qr_offline'} onChange={() => setAuthMode('qr_offline')} />
-                <div>
-                  <b>QR code (offline)</b>
-                  <div className="muted small">Unlocked by QR license codes generated in Licensing.</div>
-                </div>
-              </label>
-              <label className={'radio-card' + (authMode === 'license_server' ? ' active' : '')}>
-                <input type="radio" checked={authMode === 'license_server'} onChange={() => setAuthMode('license_server')} />
-                <div>
-                  <b>License server</b>
-                  <div className="muted small">Also writes a key escrow file for the license server.</div>
-                </div>
-              </label>
-            </div>
             <div className="row wrap mt">
               <Check checked={compress} onChange={setCompress} label="Compress content" />
               <Check checked={publish} onChange={setPublish} label="Mark as published (version becomes final)" />
@@ -293,67 +247,6 @@ export function PackagesView() {
               <span className="grow muted">{progress ? progress.label : 'Ready to build.'}</span>
               <b>{progress ? progress.percent + '%' : ''}</b>
             </div>
-          </Card>
-
-          <Card title="Version History" icon={History}>
-            {packages.length === 0 ? (
-              <Empty title="No packages for this course yet" />
-            ) : (
-              <div className="table-wrap">
-                <table className="table">
-                  <thead>
-                    <tr>
-                      <th>Version</th>
-                      <th>Status</th>
-                      <th>Size</th>
-                      <th>Security</th>
-                      <th>Built</th>
-                      <th />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {packages.map((p) => (
-                      <tr key={p.id} className={'clickable' + (pkg && pkg.id === p.id ? ' selected' : '')} onClick={() => setSelectedPkg(p.id)}>
-                        <td>
-                          <b>v{p.versionLabel}</b>
-                          <div className="muted small ellipsis" style={{ maxWidth: 200 }}>
-                            {p.fileName}
-                          </div>
-                        </td>
-                        <td>
-                          <Badge color={p.status === 'published' ? 'green' : 'gray'}>{p.status === 'published' ? 'Published' : 'Draft'}</Badge>
-                        </td>
-                        <td>{formatBytes(p.size)}</td>
-                        <td>
-                          {p.verified ? (
-                            <Badge color="green">
-                              <ShieldCheck size={13} /> Verified
-                            </Badge>
-                          ) : (
-                            <Badge color="amber">Not verified</Badge>
-                          )}
-                        </td>
-                        <td className="muted small">
-                          {formatDateTime(p.builtAt)}
-                          <div>{p.builtBy}</div>
-                        </td>
-                        <td className="right" onClick={(e) => e.stopPropagation()}>
-                          <button className="icon-btn" title="Verify" onClick={() => verify(p)}>
-                            <FileCheck2 size={16} />
-                          </button>
-                          <button className="icon-btn" title="Show in folder" onClick={() => app.run(() => api.packages.openFolder(p.id))}>
-                            <FolderOpen size={16} />
-                          </button>
-                          <button className="icon-btn danger" title="Delete" onClick={() => remove(p)}>
-                            <Trash2 size={16} />
-                          </button>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
-            )}
           </Card>
         </div>
 
@@ -408,94 +301,9 @@ export function PackagesView() {
               <div className="muted small">Select sections to package.</div>
             )}
           </Card>
-          <Card title="Export & Distribution" icon={HardDriveDownload}>
-            {pkg ? (
-              <>
-                <div className="muted small mb">
-                  Selected: <b>v{pkg.versionLabel}</b> · {pkg.fileName}
-                </div>
-                <div className="grid cols-2" style={{ gap: 10 }}>
-                  <button className="tile purple" onClick={() => app.run(() => api.packages.saveCopy(pkg.id)).then(saved('Saved to'))}>
-                    <HardDriveDownload size={26} /> Save .pau As
-                  </button>
-                  <button className="tile blue" onClick={() => app.run(() => api.packages.distribute(pkg.id)).then(saved('Copied to'))}>
-                    <Network size={26} /> Distribute (LAN)
-                  </button>
-                  <button className="tile green" onClick={() => app.run(() => api.packages.openFolder(pkg.id))}>
-                    <FolderOpen size={26} /> Open Folder
-                  </button>
-                  {pkg.status === 'published' ? (
-                    <button className="tile amber" onClick={() => setStatus(pkg, 'draft')}>
-                      <PenLine size={26} /> Set to Draft
-                    </button>
-                  ) : (
-                    <button className="tile amber" onClick={() => setStatus(pkg, 'published')}>
-                      <CheckCircle2 size={26} /> Publish
-                    </button>
-                  )}
-                  {app.can('licenses') && (
-                    <button className="tile pink" onClick={() => app.navigate('licensing', { courseId, packageId: pkg.id })}>
-                      <KeyRound size={26} /> Licenses
-                    </button>
-                  )}
-                  <button className="tile blue" onClick={() => app.run(() => api.packages.exportPublisherKey()).then(saved('Public key saved to'))}>
-                    <ShieldCheck size={26} /> Publisher Key
-                  </button>
-                </div>
-              </>
-            ) : (
-              <div className="muted small">Build a package to export or distribute it.</div>
-            )}
-          </Card>
         </div>
       </div>
-      {report && <VerifyDialog report={report} onClose={() => setReport(null)} />}
     </div>
   );
 }
 
-export function VerifyDialog(props: { report: VerifyReport; onClose: () => void }) {
-  const r = props.report;
-  return (
-    <Modal
-      title="Package verification"
-      onClose={props.onClose}
-      size="wide"
-      footer={
-        <button className="btn primary" onClick={props.onClose}>
-          Close
-        </button>
-      }
-    >
-      <div className={'result-banner mb alert ' + (r.ok ? 'ok' : 'error')}>
-        {r.ok ? <CheckCircle2 size={22} /> : <XCircle size={22} />}
-        {r.ok ? 'The package is intact and correctly signed.' : 'The package failed verification.'}
-      </div>
-      <div className="kv mb">
-        <div>File</div>
-        <div>{r.fileName}</div>
-        <div>Size</div>
-        <div>{formatBytes(r.sizeBytes)}</div>
-        <div>Course</div>
-        <div>
-          {r.courseTitle} {r.versionLabel ? 'v' + r.versionLabel : ''}
-        </div>
-        <div>Created</div>
-        <div>{formatDateTime(r.createdAt)}</div>
-      </div>
-      <table className="table">
-        <tbody>
-          {r.checks.map((c, i) => (
-            <tr key={i}>
-              <td style={{ width: 30 }}>{c.ok ? <CheckCircle2 size={18} color="#16a34a" /> : <XCircle size={18} color="#dc2626" />}</td>
-              <td>
-                <b>{c.label}</b>
-                {c.detail && <div className="muted small">{c.detail}</div>}
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </Modal>
-  );
-}

@@ -13,6 +13,9 @@ import katex from 'katex';
 import { assetUrl, RichNode } from '../../shared/domain';
 
 const SAFE_COLOR = /^(#[0-9a-fA-F]{3,8}|rgba?\([\d\s.,%]+\)|[a-zA-Z]{3,20})$/;
+/** Quote box colours and shapes the Problem Editor offers (styles/globals.css). */
+const BOX_TONES = ['blue', 'green', 'amber', 'red', 'purple', 'gray'];
+const BOX_SHAPES = ['bar', 'box', 'rounded', 'outline'];
 const SAFE_FONT = /^[\w\s,'"-]{1,80}$/;
 const SAFE_SIZE = /^\d{1,3}(\.\d+)?(px|pt|em|rem|%)$/;
 
@@ -177,7 +180,12 @@ function renderNode(node: RichNode, key: string): React.ReactNode {
     case 'listItem':
       return <li key={key}>{kids()}</li>;
     case 'blockquote':
-      return <blockquote key={key}>{kids()}</blockquote>;
+      // Quote box colour and shape from the Problem Editor (unknown names are ignored).
+      return (
+        <blockquote key={key} data-tone={BOX_TONES.indexOf(str(a.tone)) >= 0 ? str(a.tone) : undefined} data-shape={BOX_SHAPES.indexOf(str(a.shape)) >= 0 ? str(a.shape) : undefined}>
+          {kids()}
+        </blockquote>
+      );
     case 'hardBreak':
       return <br key={key} />;
     case 'horizontalRule':

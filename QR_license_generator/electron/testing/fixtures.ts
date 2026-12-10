@@ -9,7 +9,8 @@ import * as fs from 'fs';
 import * as zlib from 'zlib';
 import { IssuerCertificateFile, IssuerLinkRequest } from '../../shared/license';
 import { SignedSyncFile, SYNC_FILE_FORMAT, SYNC_FILE_VERSION, SyncChange, SyncFile, SyncPlatform } from '../../shared/syncfile';
-import { aadFor, PAU_ENTRIES, PAU_KEY_EXTENSION, PauCourseDocument, PauEntryInfo, PauHeader, PauKeyEscrow } from '../../shared/pau';
+import { PRODUCT_ESCROW_FINGERPRINT, PRODUCT_ESCROW_PUBLIC_KEY } from '../services/productKey';
+import { aadFor, PAU_ENTRIES, PAU_KEY_EXTENSION, PAU_KEY_WRAP_ALGORITHM, PauCourseDocument, PauEntryInfo, PauHeader, PauKeyEscrow } from '../../shared/pau';
 import { base64url, newId } from '../util/common';
 import {
   buildPurchaseRequest,
@@ -55,8 +56,14 @@ export interface BuiltPackage {
   cek: Buffer;
 }
 
-/** Writes a .pau package and, when an escrow key is given, its .paukey file (like the editor's "license server" mode). */
-export async function writePackage(file: string, doc: PauCourseDocument, version: number, publisher: Publisher, escrowPem: string | null): Promise<BuiltPackage> {
+/** Writes a .pau package: escrow 'product' puts the content key in the header (the editor's way); a PEM writes a legacy .paukey. */
+export async function writePackage(
+  file: string,
+  doc: PauCourseDocument,
+  version: number,
+  publisher: Publisher,
+  escrowPem: string | null | 'product' | { organizationKeyDer: Buffer }
+): Promise<BuiltPackage> {
   const cek = newContentKey();
   const courseId = doc.course.id;
   const json = Buffer.from(JSON.stringify(doc), 'utf8');
@@ -73,13 +80,31 @@ export async function writePackage(file: string, doc: PauCourseDocument, version
     publisher: { algorithm: 'ECDSA-P256-SHA256', keyFingerprint: publisher.fingerprint, publicKey: publisher.publicDer.toString('base64') },
     entries
   };
+  if (escrowPem === 'product') {
+    // Like the Problem Editor today: the content key travels in the header, wrapped for the product key.
+    header.escrow = {
+      algorithm: PAU_KEY_WRAP_ALGORITHM,
+      recipientFingerprint: PRODUCT_ESCROW_FINGERPRINT,
+      wrappedKey: publicEncrypt({ key: createPublicKey(PRODUCT_ESCROW_PUBLIC_KEY), padding: cryptoConstants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' }, cek).toString('base64')
+    };
+    escrowPem = null;
+  } else if (escrowPem && typeof escrowPem === 'object') {
+    // An editor with an organisation key (Settings > Organisation key): wrapped only for that key.
+    const der = escrowPem.organizationKeyDer;
+    header.escrow = {
+      algorithm: PAU_KEY_WRAP_ALGORITHM,
+      recipientFingerprint: sha256Hex(der),
+      wrappedKey: publicEncrypt({ key: createPublicKey({ key: der, format: 'der', type: 'spki' }), padding: cryptoConstants.RSA_PKCS1_OAEP_PADDING, oaepHash: 'sha256' }, cek).toString('base64')
+    };
+    escrowPem = null;
+  }
   const headerBytes = Buffer.from(JSON.stringify(header, null, 2), 'utf8');
   await writeContainer(file, [
     { path: PAU_ENTRIES.header, data: headerBytes },
     { path: PAU_ENTRIES.signature, data: sign(headerBytes, publisher.privateKey) },
     { path: PAU_ENTRIES.course, data: course }
   ]);
-  if (escrowPem) writeEscrow(file.replace(/\.pau$/, PAU_KEY_EXTENSION), escrowPem, header, headerBytes, cek, publisher);
+  if (typeof escrowPem === 'string') writeEscrow(file.replace(/\.pau$/, PAU_KEY_EXTENSION), escrowPem, header, headerBytes, cek, publisher);
   return { file, header, headerBytes, cek };
 }
 

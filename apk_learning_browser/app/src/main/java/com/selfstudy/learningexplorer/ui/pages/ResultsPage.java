@@ -63,14 +63,13 @@ public final class ResultsPage extends Page {
 
     @Override
     protected String[] menuItems() {
-        return new String[] {"Save result file", "Share result file", "Generate Report"};
+        return new String[] {"Export the result to teacher", "Share result file"};
     }
 
     @Override
     protected boolean onMenuItem(String item) {
-        if ("Save result file".equals(item)) export(false);
+        if ("Export the result to teacher".equals(item)) export(false);
         else if ("Share result file".equals(item)) export(true);
-        else if ("Generate Report".equals(item)) generateReport();
         else return false;
         return true;
     }
@@ -184,14 +183,9 @@ public final class ResultsPage extends Page {
 
         results(b, o.results, 3, true);
 
-        View report = softButton(null, "Generate Report", R.drawable.ic_file_text, v -> generateReport());
-        View pdf = softButton(null, "Export (PDF)", R.drawable.ic_file_down, v -> pickExport(REQ_PDF, "application/pdf", ".pdf"));
-        View csv = softButton(null, "Export (CSV)", R.drawable.ic_file_spreadsheet, v -> exportCsv());
-        if (!narrow() && Build.VERSION.SDK_INT >= 19) buttonRow(b, report, pdf, csv);
-        else if (Build.VERSION.SDK_INT >= 19) {
-            buttonRow(b, report);
-            buttonRow(b, pdf, csv);
-        } else buttonRow(b, report, csv);
+        // One action: the .result file the teacher imports into the Teacher app (Reports > Import Results).
+        View export = button(null, "Export the result to teacher", R.drawable.ic_file_down, true, v -> export(false));
+        buttonRow(b, export);
     }
 
     private LinearLayout detachedCard() {
@@ -310,7 +304,7 @@ public final class ResultsPage extends Page {
         List<String> l = new ArrayList<>();
         Reports.Overview o = data.o;
         l.add(T.t("Learning Report") + " — " + store.student().displayName + " (" + store.student().username + ")");
-        l.add(T.t("Device ID") + ": " + store.deviceId + "   " + Ui.dateTime(LicenseToken.isoNow()));
+        l.add(T.t("Device ID") + ": " + store.displayDeviceId() + "   " + Ui.dateTime(LicenseToken.isoNow()));
         l.add("");
         l.add(T.t("Learning score") + ": " + o.score + " / " + o.maxScore);
         l.add(T.t("Assessments") + ": " + o.assessmentsTaken + "   " + T.t("Pass Rate") + ": " + (o.passRate == null ? "-" : Ui.num(o.passRate) + "%")
@@ -429,8 +423,9 @@ public final class ResultsPage extends Page {
                 return;
             }
             pendingExport = json;
-            String name = "results-" + store.student().username + "-" + LicenseToken.isoNow().substring(0, 10) + ".json";
-            startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/json").putExtra(Intent.EXTRA_TITLE, name), REQ_EXPORT);
+            String name = "results-" + store.student().username + "-" + LicenseToken.isoNow().substring(0, 10) + ".result";
+            // Not application/json: some file pickers would add ".json" to the name.
+            startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("application/octet-stream").putExtra(Intent.EXTRA_TITLE, name), REQ_EXPORT);
         });
     }
 

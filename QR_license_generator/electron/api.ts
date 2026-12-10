@@ -14,12 +14,13 @@ import { audit, can, Ctx, requirePermission } from './services/context';
 import { KeyService } from './services/keys';
 import { LicenseService } from './services/licenses';
 import { PackageService } from './services/packages';
+import { ScoreCodeService } from './services/scoreCodes';
 import { ReportService } from './services/reports';
 import { SettingsService, validateSettings } from './services/settings';
 import { decryptBackup, encryptBackup } from './services/secureStore';
 import { StudentService } from './services/students';
 import { SyncService } from './services/sync';
-import { nowIso, parseJson, requireId, requireIds, UserError } from './util/common';
+import { nowIso, parseJson, requireId, requireIds, safeFileName, UserError } from './util/common';
 
 /** Electron-specific operations supplied by main.ts. */
 export interface Shell {
@@ -61,6 +62,7 @@ export function createApi(ctx: Ctx, deps: { dataDir: string; shell: Shell; keyDi
   const students = new StudentService(ctx, () => settings.get().maxDevicesPerStudent);
   const licenses = new LicenseService(ctx, keys, packages, students);
   const sync = new SyncService(ctx, keys, students);
+  const scoreCodes = new ScoreCodeService(ctx, keys);
   const reports = new ReportService(ctx, licenses, keys, sync);
   const shell = deps.shell;
 
@@ -123,8 +125,38 @@ export function createApi(ctx: Ctx, deps: { dataDir: string; shell: Shell; keyDi
     },
     keys: {
       status: () => keys.status(),
-      saveLinkRequest: () => keys.saveLinkRequest(),
-      importCertificate: () => keys.importCertificate()
+      /** Per-organisation escrow: Problem Editors that import this key wrap content keys for it, not for the product key. */
+      organizationKeys: () => keys.organizationKeys(),
+      exportOrganizationKey: async () => {
+        const file = keys.organizationPublicFile();
+        const target = await ctx.dialogs.saveFile({
+          title: 'Organisation key for the Problem Editor',
+          defaultPath: safeFileName(file.name) + '.slsporg',
+          filters: [{ name: 'Organisation key', extensions: ['slsporg'] }]
+        });
+        if (!target) return null;
+        fs.writeFileSync(target, JSON.stringify(file, null, 2), 'utf8');
+        audit(ctx, 'export', 'organization_key', null, 'public ' + file.fingerprint.slice(0, 16));
+        return target;
+      },
+      exportOrganizationTransfer: async (password: unknown) => {
+        const t = keys.exportOrganizationTransfer(String(password || ''));
+        const target = await ctx.dialogs.saveFile({
+          title: 'Organisation key for another generator',
+          defaultPath: safeFileName(t.name) + '.slsporgkey',
+          filters: [{ name: 'Organisation key transfer', extensions: ['slsporgkey'] }]
+        });
+        if (!target) return null;
+        fs.writeFileSync(target, JSON.stringify(t, null, 2), 'utf8');
+        return target;
+      },
+      importOrganizationTransfer: async (password: unknown) => {
+        const files = await ctx.dialogs.openFiles({ title: 'Import organisation key', filters: [{ name: 'Organisation key transfer', extensions: ['slsporgkey'] }], multiple: false });
+        if (!files.length) return null;
+        if (fs.statSync(files[0]).size > 64 * 1024) throw new UserError('This is not an organisation key transfer file (.slsporgkey).');
+        return keys.importOrganizationTransfer(fs.readFileSync(files[0], 'utf8'), String(password || ''));
+      },
+      removeOrganizationKey: (fingerprint: unknown) => keys.removeOrganizationKey(String(fingerprint || ''))
     },
     packages: {
       list: () => packages.list(),
@@ -134,6 +166,8 @@ export function createApi(ctx: Ctx, deps: { dataDir: string; shell: Shell; keyDi
       update: (id: string, patch: Record<string, unknown>) => packages.update(requireId(id), patch || {}),
       remove: (id: string) => packages.remove(requireId(id)),
       verify: (id: string) => packages.verify(requireId(id)),
+      exportCatalog: (packageIds?: unknown) =>
+        packages.exportCatalog(settings.get().defaultCurrency, undefined, Array.isArray(packageIds) && packageIds.length ? requireIds(packageIds, 'packages', 5000) : null),
       storage: () => ({ used: packages.storageBytes(), quota: settings.get().storageQuotaGb * 1024 * 1024 * 1024 })
     },
     licenses: {
@@ -143,7 +177,7 @@ export function createApi(ctx: Ctx, deps: { dataDir: string; shell: Shell; keyDi
       detail: (id: string) => licenses.detailWithQr(requireId(id)),
       bind: (id: string, device: unknown, studentId: unknown, rebind: unknown) =>
         licenses.bind(requireId(id), device, { studentId: studentId ? requireId(studentId) : null, rebind: rebind === true }),
-      inspectRequest: (text: unknown) => licenses.inspectRequest(text),
+      inspectRequest: (text: unknown, packageId?: string | null) => licenses.inspectRequest(text, packageId || null),
       fulfilRequest: (text: unknown, options: Record<string, unknown>) => licenses.fulfilRequest(text, Object.assign({}, options || {}, { settings: settings.get() })),
       readQrImage: async () => {
         const files = await ctx.dialogs.openFiles({ title: 'Open QR code image', filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'bmp', 'gif'] }], multiple: false });
@@ -172,6 +206,11 @@ export function createApi(ctx: Ctx, deps: { dataDir: string; shell: Shell; keyDi
         // Not the HTML itself: it can be megabytes of QR images.
         return { count: sheet.count, skipped: sheet.skipped };
       },
+      saveQrImage: (id: string) => licenses.saveQrImage(requireId(id)),
+      issueForDevice: (input: unknown) => {
+        const st = settings.get();
+        return licenses.issueForDevice(input, { validityDays: st.defaultValidityDays, currency: st.defaultCurrency, prefix: st.defaultPrefix, format: st.defaultFormat });
+      },
       pdf: async (ids: unknown) => {
         const sheet = await licenses.printSheet(cardIds(ids), settings.get().organizationName);
         if (sheet.count === 0) throw new UserError('None of the selected licenses has a QR code yet (bind them to a device first).');
@@ -193,6 +232,14 @@ export function createApi(ctx: Ctx, deps: { dataDir: string; shell: Shell; keyDi
       updateDevice: (id: string, input: Record<string, unknown>) => students.updateDevice(requireId(id), input || {}),
       removeDevice: (id: string) => students.removeDevice(requireId(id)),
       resetDeviceKeys: (id: string) => students.resetDeviceKeys(requireId(id))
+    },
+    /** Learning score codes for students whose score fell to 0 or less. */
+    scoreCodes: {
+      create: (input: unknown) => scoreCodes.create(input),
+      createUnlock: (input: unknown) => scoreCodes.createUnlock(input),
+      list: () => scoreCodes.list(),
+      qr: (id: string) => scoreCodes.qr(requireId(id)),
+      saveQrImage: (id: string) => scoreCodes.saveQrImage(requireId(id))
     },
     /** Offline synchronisation by file exchange (shared/syncfile.ts). */
     sync: {
@@ -402,6 +449,7 @@ const PERMISSIONS: Record<string, Permission | null> = {
   'packages.get': null,
   'packages.storage': null,
   licenses: 'licenses',
+  scoreCodes: 'licenses',
   students: 'students',
   // Forgetting a device's keys lets another installation claim its device ID: administrators only.
   'students.resetDeviceKeys': 'settings',
@@ -417,7 +465,7 @@ const PERMISSIONS: Record<string, Permission | null> = {
 };
 
 export async function dispatch(api: Api, ctx: Ctx, channel: string, args: unknown[]): Promise<unknown> {
-  if (typeof channel !== 'string' || !/^[a-z]+\.[A-Za-z]+$/.test(channel)) throw new UserError('Unknown request.');
+  if (typeof channel !== 'string' || !/^[a-z][A-Za-z]*\.[A-Za-z]+$/.test(channel)) throw new UserError('Unknown request.');
   const [group, method] = channel.split('.');
   const g = (api.handlers as unknown as Record<string, Record<string, (...a: unknown[]) => unknown>>)[group];
   if (!g || !Object.prototype.hasOwnProperty.call(g, method) || typeof g[method] !== 'function') throw new UserError('Unknown request: ' + channel);

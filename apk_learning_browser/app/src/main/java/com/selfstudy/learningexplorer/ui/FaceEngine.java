@@ -56,7 +56,9 @@ public final class FaceEngine {
         s.setJavaScriptEnabled(true);
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
-        s.setBlockNetworkLoads(false);
+        // The app has no INTERNET permission: passing false here throws a SecurityException.
+        // Nothing needs the network; the page and models are served from assets by serve().
+        s.setBlockNetworkLoads(true);
         s.setMixedContentMode(WebSettings.MIXED_CONTENT_NEVER_ALLOW);
         web.addJavascriptInterface(new Bridge(), "LEFace");
         web.setWebViewClient(new WebViewClient() {

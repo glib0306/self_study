@@ -21,6 +21,7 @@ import { Ctx, Dialogs } from './services/context';
 import { getMachineId } from './services/machine';
 import { databaseCodec, makeSecretBox } from './services/secureStore';
 import { runSelfTest } from './selfTest';
+import { decodeBmp, isBmp } from './util/bmp';
 import { UserError } from './util/common';
 
 const APP_SCHEME = 'app';
@@ -67,10 +68,17 @@ function rendererDir(): string {
 
 /** Decodes a QR code from an image file (PNG/JPEG/BMP/GIF) with jsQR. */
 export function decodeQrFile(file: string): string | null {
+  // nativeImage cannot read BMP, the format the QR License Number Generator saves (util/bmp.ts).
+  const bytes = fs.readFileSync(file);
+  if (isBmp(bytes)) {
+    const bmp = decodeBmp(bytes);
+    if (!bmp) throw new UserError('This BMP image format is not supported. Save the QR code as PNG, JPEG or a 24-bit BMP.');
+    const found = jsQR(bmp.data, bmp.width, bmp.height, { inversionAttempts: 'attemptBoth' });
+    return found ? found.data : null;
+  }
   let img = nativeImage.createFromPath(file);
   if (img.isEmpty()) throw new UserError('The image could not be read.');
-  const size = img.getSize();
-  if (size.width > 1600) img = img.resize({ width: 1600, quality: 'best' });
+  if (img.getSize().width > 1600) img = img.resize({ width: 1600, quality: 'best' });
   const { width, height } = img.getSize();
   const bgra = img.toBitmap();
   const rgba = new Uint8ClampedArray(width * height * 4);

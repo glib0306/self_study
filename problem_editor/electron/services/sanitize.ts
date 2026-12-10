@@ -28,6 +28,7 @@ const ATTRS: Record<string, string[]> = {
   paragraph: ['textAlign'],
   heading: ['level', 'textAlign'],
   orderedList: ['start'],
+  blockquote: ['tone', 'shape'],
   codeBlock: ['language'],
   image: ['assetId', 'alt', 'title', 'width'],
   tableCell: ['colspan', 'rowspan', 'colwidth', 'backgroundColor'],
@@ -38,6 +39,8 @@ const ATTRS: Record<string, string[]> = {
   textStyle: ['color', 'fontFamily', 'fontSize'],
   highlight: ['color']
 };
+const BOX_TONES = ['blue', 'green', 'amber', 'red', 'purple', 'gray'];
+const BOX_SHAPES = ['bar', 'box', 'rounded', 'outline'];
 const SAFE_CSS_VALUE = /^[#(),.%\w\s'"-]{0,80}$/;
 const ASSET_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
@@ -63,6 +66,11 @@ function cleanAttrs(type: string, attrs: unknown): Record<string, unknown> | und
       out[key] = v;
     }
   });
+  // Quote box colour and shape: only the names the Learning Explorers know.
+  if (type === 'blockquote') {
+    if (BOX_TONES.indexOf(String(out.tone)) < 0) delete out.tone;
+    if (BOX_SHAPES.indexOf(String(out.shape)) < 0) delete out.shape;
+  }
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
